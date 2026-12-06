@@ -1,0 +1,184 @@
+# TODO — namadash
+
+Escopo, decisões e ordem de implementação do namadash. O `AGENTS.md` descreve a arquitetura e as regras; este arquivo diz **o que** será feito e em **que ordem**.
+
+## Visão
+
+Um app de análise conversacional: a pessoa pergunta em português, a IA consulta dados por um servidor MCP e monta dashboards A2UI ao lado do chat. As dashboards podem ser atualizadas automaticamente, congeladas em uma versão, versionadas e reabertas.
+
+A fonte de dados é plugável. Qualquer servidor MCP de dados pode ser conectado por configuração; o Metabase é o primeiro alvo real. Sem MCP configurado, o app roda com dados simulados.
+
+## Objetivos da v1
+
+- Conversar com a IA e receber respostas em streaming.
+- Conectar em um servidor MCP de dados somente leitura.
+- Montar, atualizar, congelar e versionar dashboards.
+- Rodar localmente sem instalar banco e em container com PostgreSQL.
+- Ter contrato de API tipado e documentado (OpenAPI).
+- Ter testes confiáveis, sem chamar IA ou MCP reais.
+
+## Fora do escopo da v1
+
+- Autenticação de aplicação, cadastro, login, papéis e compartilhamento.
+- Ferramentas MCP de escrita, criação, edição, exclusão, arquivamento ou envio.
+- Múltiplas fontes MCP simultâneas na interface.
+- Agendamento de atualização no servidor (cron/worker). A atualização é dirigida pelo cliente.
+- PWA, service worker e modo offline.
+- Aplicativo mobile nativo.
+- Cobrança, cotas por cliente ou multi-tenant.
+
+## Decisões fechadas
+
+| Tema | Decisão |
+|---|---|
+| Runtime | Node.js 22+ |
+| API | Hono 4 no Node |
+| Contrato | Zod + `@hono/zod-openapi`; cliente TS gerado do OpenAPI |
+| Front | React 18 + Vite + Tailwind + shadcn + TanStack Query + React Router |
+| Banco | Drizzle; PGlite local; PostgreSQL quando `DATABASE_URL` existir |
+| IA | OpenAI Responses API, com loop de ferramentas e streaming SSE |
+| MCP | `@modelcontextprotocol/sdk`, Streamable HTTP; stdio como opção secundária |
+| Fonte padrão | `simulated` (schema `demo` em PGlite em memória) |
+| Autenticação da v1 | Nenhuma; usuário local fixo com costura para auth futura |
+| Dashboards | Componentes A2UI + `QueryDef { id, title, tool, args }` |
+| Números | Sempre em snapshots versionados; nunca fixos no componente |
+| Atualização | Intervalos permitidos: 5, 15, 30, 60, 360 e 1440 minutos, ou `null` (congelada) |
+| Deploy | Docker, porta 8080, healthcheck e shutdown gracioso |
+
+## Pendências de decisão
+
+- [ ] O repositório no GitHub será privado ou público? (sugestão: privado)
+- [ ] A instância do Metabase é OSS ou Pro/Enterprise? (define se o acesso headless por JWT será necessário depois)
+- [ ] O usuário de teste tem permissão de SQL nativo e o `execute_sql` está habilitado no Metabase?
+- [ ] A chave da OpenAI será própria do namadash ou a mesma já usada localmente?
+- [ ] Haverá deploy contínuo na v1 ou apenas execução local + imagem Docker?
+
+## Marcos
+
+### M0 — Fundação
+
+Objetivo: projeto roda, testa e builda vazio, com contrato e banco prontos.
+
+- [ ] `package.json` com scripts `dev`, `build`, `start`, `typecheck`, `test`, `test:watch`, `db:generate`
+- [ ] Configuração de TypeScript estrito, Vite, Tailwind, PostCSS e alias `@/`
+- [ ] Estrutura `src/` e `server/` conforme o `AGENTS.md`
+- [ ] Hono com `/api/health`, `/api/me` e `/api/config`
+- [ ] Middleware de erro, request id e logs estruturados
+- [ ] Drizzle + PGlite local + migração inicial
+- [ ] Tabelas: `conversations`, `messages`, `dashboards`, `dashboard_snapshots`, `mcp_connections`, `mcp_clients`, `ai_runs`
+- [ ] Índice único em `(dashboard_id, seq)`
+- [ ] OpenAPI em `/api/openapi.json` e documentação em `/api/docs`
+- [ ] Vitest configurado com banco em memória
+- [ ] Dockerfile com healthcheck e `SIGTERM`
+- [ ] `.env.example`, `.gitignore` e README curto
+- [ ] `AGENTS.md` e `TODO.md` revisados
+
+**Aceite:** `npm run dev` abre a tela; `typecheck`, `test` e `build` passam; `/api/health` responde; migração roda sozinha no start.
+
+### M1 — Produto completo com dados simulados
+
+Objetivo: provar o produto de ponta a ponta sem depender de MCP nem de IA real.
+
+- [ ] `DataSource` `simulated` com schema `demo` e seed determinístico
+- [ ] CRUD de conversas e mensagens
+- [ ] Chat com SSE e eventos `text`, `status`, `dashboard`, `error`, `done`
+- [ ] Modo demonstração sem `OPENAI_API_KEY` (dashboard de exemplo)
+- [ ] Prompt do sistema com descrição da fonte e tabelas
+- [ ] Ferramentas do modelo: descrever dados, executar consulta, publicar dashboard
+- [ ] Validação de `publish_dashboard` (Zod, A2UI, placeholders, somente leitura)
+- [ ] Snapshot inicial ao publicar
+- [ ] Listagem, abertura e exclusão de dashboard
+- [ ] Atualização manual e automática no cliente
+- [ ] Congelar, salvar nova versão, renomear e excluir versão
+- [ ] Tela responsiva: lista de conversas, chat e dashboard
+- [ ] Tema claro/escuro
+- [ ] Testes de rotas, parâmetros, SQL somente leitura, componentes e snapshots
+
+**Aceite:** é possível conversar, gerar uma dashboard de exemplo, filtrar, atualizar, congelar, versionar e apagar — tudo com dados simulados e sem chamar IA externa.
+
+### M2 — MCP genérico
+
+Objetivo: conectar em qualquer servidor MCP de dados somente leitura.
+
+- [ ] Cliente MCP com transporte Streamable HTTP e reconexão
+- [ ] Suporte a `MCP_AUTH=none` e `MCP_AUTH=bearer`
+- [ ] Descoberta de ferramentas (`tools/list`) e cache por processo
+- [ ] Classificação leitura/escrita e allowlist configurável
+- [ ] Exposição das ferramentas de leitura ao modelo com schema real
+- [ ] Normalização de resultados para `{ columns, rows, truncated }`
+- [ ] `QueryDef` com `tool` + `args` e replay de consulta
+- [ ] Parâmetros interativos quando a ferramenta suportar
+- [ ] Prompt com instruções do servidor e catálogo de ferramentas
+- [ ] `GET /api/source`, `POST /api/source/probe` e diagnóstico na tela
+- [ ] Testes com um MCP falso em processo (ferramenta de leitura, ferramenta de escrita e resultados malformados)
+
+**Aceite:** com um MCP de teste, o chat consulta, publica dashboard, atualiza e recusa qualquer ferramenta de escrita; a tela mostra as ferramentas descobertas.
+
+### M3 — Perfil Metabase
+
+Objetivo: conectar no MCP nativo do Metabase e operar de verdade.
+
+- [ ] Perfil `metabase` com OAuth (descoberta, registro dinâmico, PKCE e consentimento)
+- [ ] Rotas `POST /api/source/connect`, `GET /api/source/callback` e `POST /api/source/disconnect`
+- [ ] Tokens criptografados (AES-256-GCM) em `mcp_connections`
+- [ ] Escopos somente leitura: `agent:content:read`, `agent:query:run`, `agent:sql:run`
+- [ ] Renovação de token e reconexão quando expirar
+- [ ] Allowlist das ferramentas de leitura do Metabase
+- [ ] Suporte a `execute_sql` com `template_tag_values`
+- [ ] Suporte a `execute_query` (MBQL) e `run_saved_question` sem filtros dinâmicos
+- [ ] Instruções de uso no prompt (buscar métricas, navegar schema, aprender dialeto)
+- [ ] Diagnóstico mostrando perfil, conexão, ferramentas e escopos
+- [ ] Teste real contra a instância da equipe, documentado no README
+
+**Aceite:** a pessoa clica em "Conectar", autentica no Metabase, pergunta, recebe uma dashboard com números reais e consegue atualizar/congelar.
+
+### M4 — Hardening
+
+Objetivo: deixar a v1 confiável e fácil de operar.
+
+- [ ] Rate limit por conversa e por processo
+- [ ] Teto de custo/tokens de IA por dia, configurável
+- [ ] `ai_runs` com modelo, tokens, latência, ferramentas e erros
+- [ ] Timeouts e limites de tamanho para chamadas MCP
+- [ ] Cliente TypeScript gerado do OpenAPI no front
+- [ ] Testes de contrato para respostas (campos internos nunca vazam)
+- [ ] Testes de SSE e cancelamento de requisição
+- [ ] Revisão de acessibilidade e responsividade
+- [ ] README com setup local, configuração de MCP, OAuth do Metabase e Docker
+- [ ] Imagem Docker publicada ou build documentado
+
+**Aceite:** uso contínuo sem vazamento de segredo, com métricas visíveis e limites funcionando.
+
+### Depois da v1 — Usuários e compartilhamento
+
+- [ ] Provedor de autenticação (a definir: e-mail/senha, magic link ou OAuth)
+- [ ] Tabela `users`, sessão e `currentUser()` real
+- [ ] Papéis (`roles`) e proteção de rotas
+- [ ] Dono por conversa e compartilhamento com níveis ler/editar
+- [ ] Tokens MCP por pessoa
+- [ ] Auditoria de acesso e ações
+- [ ] Migração dos dados existentes do usuário local para o primeiro usuário real
+
+## Critérios de aceite da v1
+
+- [ ] Roda localmente com `npm run dev` e sem banco externo.
+- [ ] Roda em Docker com PostgreSQL.
+- [ ] Conecta em um MCP genérico somente leitura.
+- [ ] Conecta no MCP do Metabase via OAuth.
+- [ ] Conversa com streaming e monta dashboards.
+- [ ] Atualiza, congela, versiona e exclui dashboards.
+- [ ] Nenhuma ferramenta de escrita acessível.
+- [ ] Nenhum segredo, SQL ou argumento interno chega ao navegador.
+- [ ] `typecheck`, `test` e `build` passam no CI/local.
+- [ ] Testes não chamam IA nem MCP reais.
+
+## Backlog pós-v1
+
+- Múltiplas fontes MCP cadastradas pela interface.
+- Catálogo de métricas e glossário por fonte.
+- Exportação de dashboard (PDF/PNG/CSV).
+- Agendamento de atualização no servidor e envio por e-mail.
+- Comparação entre versões de uma dashboard.
+- Comentários e anotações nas dashboards.
+- PWA e modo offline.
+- Telemetria de uso por ferramenta e por pergunta.

@@ -1,0 +1,249 @@
+# AGENTS.md — namadash
+
+Este arquivo é o guia para agentes de IA que trabalharem neste repositório. Leia o `TODO.md` antes de começar: ele define o escopo da versão 1 e a ordem dos marcos. Não implemente nada que não esteja no escopo sem alinhar antes.
+
+## O que é o namadash
+
+Aplicativo de análise conversacional. A pessoa conversa em português com uma IA que consulta dados por meio de um servidor **MCP (Model Context Protocol)** e monta dashboards com o protocolo **A2UI** ao lado do chat. As dashboards podem ser atualizadas automaticamente, congeladas em uma versão, versionadas e reabertas.
+
+A fonte de dados é plugável: qualquer servidor MCP de dados pode ser conectado por configuração. O Metabase é o primeiro alvo real; um modo com dados simulados permite rodar o app sem nenhum MCP.
+
+A versão 1 é **single-user e sem autenticação de aplicação**. A gestão de usuários, papéis e compartilhamento fica para uma etapa posterior, mas o modelo de dados já deve nascer preparado para ela.
+
+## Estado atual
+
+- Repositório criado, com escopo documentado.
+- Implementação ainda não iniciada (marco M0 do `TODO.md`).
+- Não presuma funcionalidades que não estejam documentadas aqui ou no `TODO.md`.
+
+## Stack
+
+Não troque peças da stack sem uma decisão explícita registrada no `TODO.md`.
+
+| Camada | Escolha |
+|---|---|
+| Runtime | Node.js 22+ e npm |
+| Linguagem | TypeScript em modo estrito |
+| Frontend | React 18 + Vite + Tailwind CSS + componentes shadcn |
+| Estado de servidor no front | TanStack Query |
+| Rotas no front | React Router |
+| API | Hono 4 no Node (`@hono/node-server`) |
+| Contrato/validação | Zod + `@hono/zod-openapi` |
+| Banco | Drizzle ORM + migrations em `drizzle/` |
+| Banco local | PGlite em `./.data/pglite` (sem instalar nada) |
+| Banco publicado | PostgreSQL via `DATABASE_URL` |
+| IA | OpenAI Responses API (`openai`), com streaming |
+| Streaming | SSE (Server-Sent Events) |
+| MCP | `@modelcontextprotocol/sdk`, transporte Streamable HTTP |
+| Testes | Vitest + PGlite em memória |
+| Container | Docker, porta 8080, healthcheck em `/api/health` |
+
+## Princípios de arquitetura
+
+1. **Uma aplicação só.** Front em `src/`, servidor em `server/`, testes em `tests/`. Não criar monorepo nem pacote separado sem necessidade real.
+2. **Toda rota de dados fica em `/api/...`.** O navegador nunca fala direto com OpenAI, MCP ou banco.
+3. **Segredos só no servidor.** Chaves e tokens vêm de `process.env`. Nunca escrever segredo no código, em teste, em log ou em arquivo versionado. O `.env` é ignorado pelo git.
+4. **O navegador nunca recebe o que é interno.** SQL, argumentos de ferramentas MCP, tokens, payloads brutos e campos de outros usuários não podem sair em uma resposta. Use serializers explícitos e schemas de saída.
+5. **MCP é a porta de dados.** A aplicação não acessa bancos de produto diretamente. Toda consulta real passa por um `DataSource` que implementa o protocolo MCP.
+6. **Somente leitura.** A allowlist de ferramentas MCP deve excluir qualquer ferramenta de escrita, criação, edição, exclusão, arquivamento ou envio. Peça ao servidor MCP apenas escopos de leitura.
+7. **Conteúdo de MCP não é confiável.** Valide argumentos e resultados, nunca monte SQL ou HTML concatenando texto vindo do servidor, e não registre payloads em log.
+8. **Fonte plugável.** `simulated`, `mcp` genérico e `metabase` são perfis do mesmo contrato. O núcleo do app não pode depender de detalhes de um fornecedor.
+9. **Sem autenticação na v1, mas com costura pronta.** Existe um `currentUser()` que devolve um usuário local fixo. Todas as linhas relevantes já carregam `ownerId`/`createdBy` para a futura gestão de usuários.
+10. **Contrato tipado.** Entrada e saída de cada rota têm schema Zod. O OpenAPI é a fonte do cliente TypeScript do front; não escrever tipos de API à mão.
+11. **Dashboards guardam definições, não números.** Os números vivem em snapshots. Uma dashboard é uma lista de componentes A2UI mais as consultas que a alimentam.
+12. **Atualização é dirigida pelo cliente.** Enquanto alguém está com a dashboard aberta, o painel pede nova execução no intervalo configurado. Não há cron nem worker no servidor na v1.
+
+## Estrutura planejada
+
+```text
+namadash/
+├── src/                    # React
+│   ├── a2ui/               # renderização dos componentes A2UI
+│   ├── components/         # chat, dashboard, diálogos, UI base
+│   ├── lib/                # cliente de API, streaming, formatadores
+│   └── App.tsx
+├── server/
+│   ├── index.ts            # Hono, estáticos, health, shutdown
+│   ├── auth.ts             # usuário local (costura para auth futura)
+│   ├── db.ts               # Drizzle + PGlite/Postgres + migrations
+│   ├── schema.ts           # tabelas
+│   ├── routes/             # rotas por domínio
+│   ├── chat/               # loop da IA, prompt, eventos
+│   ├── dashboards/         # publicação, snapshots, validação A2UI
+│   └── sources/            # contrato DataSource + perfis
+│       ├── simulated.ts
+│       └── mcp/
+│           ├── client.ts   # conexão, OAuth, descoberta
+│           ├── discovery.ts
+│           └── adapter.ts
+├── tests/
+│   ├── server/
+│   └── web/
+├── drizzle/
+├── public/
+├── AGENTS.md
+├── TODO.md
+├── Dockerfile
+├── package.json
+└── vite.config.ts
+```
+
+## Fonte de dados: contrato e perfis
+
+O contrato `DataSource` deve cobrir, no mínimo:
+
+- `name`, `kind`, `simulated`
+- `isConnected()` e `connectUrl()` quando o MCP exigir OAuth
+- `describe()` — texto para o prompt do modelo (instruções do servidor, ferramentas e schema)
+- `listTools()` — ferramentas descobertas, com classificação leitura/escrita
+- `callTool(name, args)` — execução de uma ferramenta permitida
+- `runQuery(def, params)` — execução de uma consulta de dashboard e normalização para `{ columns, rows, truncated }`
+
+### Perfis
+
+- **`simulated`** (padrão): schema `demo` criado em um PGlite em memória no start. Permite rodar o app inteiro sem configuração externa.
+- **`mcp` genérico**: conecta em qualquer servidor MCP Streamable HTTP (ou stdio), descobre ferramentas, aplica a allowlist de leitura e expõe as ferramentas ao modelo.
+- **`metabase`**: perfil especializado no MCP nativo do Metabase. Usa OAuth, normaliza respostas e conhece as ferramentas de consulta.
+
+### Modelo de consulta de dashboard
+
+```ts
+type QueryDef = {
+  id: string;          // minúsculas, números e _
+  title: string;
+  tool: string;        // ferramenta MCP de leitura
+  args: unknown;       // argumentos validados pelo schema da ferramenta
+};
+```
+
+- No perfil `simulated`, `tool` é `sql` e `args` contém o SQL.
+- No perfil `metabase`, as consultas podem usar `execute_sql`, `execute_query` ou `run_saved_question`.
+- Parâmetros interativos são suportados onde a ferramenta permitir (por exemplo, `template_tag_values` no `execute_sql`). Onde não houver suporte, a dashboard funciona sem filtros dinâmicos e a UI avisa.
+- A execução de uma consulta deve validar a ferramenta contra a allowlist e os argumentos contra o schema descoberto.
+
+### Metabase: pontos conhecidos
+
+- Endpoint: `{url-do-metabase}/api/metabase-mcp`, transporte Streamable HTTP.
+- Nas rotas MCP, o Metabase aceita **somente token OAuth**; API key e sessão não funcionam.
+- O fluxo OAuth usa descoberta, registro dinâmico de cliente e PKCE, com uma página de consentimento.
+- Escopos de leitura: `agent:content:read`, `agent:query:run` e `agent:sql:run`. Nunca pedir `agent:content:write` nem `agent:delivery:write` na v1.
+- Ferramentas de leitura: `search`, `browse_data`, `browse_collection`, `get_content`, `get_parameter_values`, `glossary`, `learn`, `execute_query`, `execute_sql`, `run_saved_question`.
+- Ferramentas de escrita devem ser bloqueadas: `alert_write`, `bookmark_content`, `collection_write`, `dashboard_write`, `document_write`, `duplicate_content`, `measure_write`, `metric_write`, `question_write`, `segment_write`, `subscription_write`.
+- `execute_query` usa MBQL, com ids numéricos de tabela e coluna. `execute_sql` é a saída para SQL bruto e exige permissão de consulta nativa.
+- Tokens OAuth devem ser guardados criptografados (AES-256-GCM) na tabela de conexões e nunca expostos ao navegador.
+
+## Variáveis de ambiente
+
+```dotenv
+# IA
+OPENAI_API_KEY=
+OPENAI_MODEL=
+
+# Fonte de dados
+DATA_SOURCE=simulated          # simulated | mcp
+MCP_PROFILE=auto               # auto | generic | metabase
+MCP_URL=
+MCP_TRANSPORT=http             # http | stdio
+MCP_AUTH=none                  # none | bearer | oauth
+MCP_TOKEN=
+MCP_HEADERS=                   # JSON opcional
+MCP_READ_TOOLS=                # lista separada por vírgula; override da allowlist
+MCP_TOKEN_KEY=                 # 32 bytes em base64; obrigatório quando houver tokens guardados
+
+# Aplicação
+PUBLIC_URL=http://localhost:5173
+DATABASE_URL=                  # vazio no local: usa PGlite
+PORT=8080
+DEV_USER_NAME=Você
+```
+
+Regras:
+
+- `.env.example` lista as variáveis sem valores reais.
+- `.env` nunca é commitado.
+- Em produção, segredos entram pelo ambiente do container; não crie tela para digitá-los na v1.
+
+## Fluxo de chat e dashboards
+
+1. A pessoa envia uma mensagem; o servidor grava a mensagem e inicia o turno.
+2. O prompt do sistema recebe `describe()` da fonte, a lista de ferramentas de leitura e o estado da dashboard atual.
+3. O modelo conversa e chama ferramentas MCP (busca, schema, consulta) por um número limitado de passos.
+4. O modelo chama `publish_dashboard` com título, parâmetros, consultas (`tool` + `args`) e componentes A2UI.
+5. O servidor valida o schema, a allowlist, os argumentos e os componentes; executa cada consulta e grava a dashboard com o primeiro snapshot. Se algo falhar, devolve a lista de erros para o modelo corrigir.
+6. A tela recebe eventos SSE: `text`, `status`, `dashboard`, `error`, `done`.
+7. Atualização, congelamento, versionamento e exclusão seguem as rotas de dashboards.
+
+Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem atualizar o cliente e os testes.
+
+## Rotas planejadas
+
+```text
+GET    /api/health
+GET    /api/me
+GET    /api/config
+GET    /api/openapi.json
+GET    /api/docs
+
+GET    /api/source
+POST   /api/source/connect
+GET    /api/source/callback
+POST   /api/source/disconnect
+POST   /api/source/probe
+
+GET    /api/conversations
+POST   /api/conversations
+GET    /api/conversations/:id
+PATCH  /api/conversations/:id
+DELETE /api/conversations/:id
+DELETE /api/conversations/:id/messages/:mid
+POST   /api/conversations/:id/messages      # SSE
+
+GET    /api/dashboards/:id
+PATCH  /api/dashboards/:id
+DELETE /api/dashboards/:id
+POST   /api/dashboards/:id/refresh
+POST   /api/dashboards/:id/freeze
+PATCH  /api/dashboards/:id/snapshots/:sid
+DELETE /api/dashboards/:id/snapshots/:sid
+```
+
+## Comandos
+
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | API e Vite juntos; a tela abre em `http://localhost:5173` |
+| `npm run build` | Build de produção do front |
+| `npm start` | Sobe o servidor compilado |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Vitest uma vez |
+| `npm run test:watch` | Vitest em watch |
+| `npm run db:generate` | Gera migração a partir do schema Drizzle |
+
+Enquanto o scaffold não existir, esses comandos são o alvo a implementar no M0.
+
+## Regras para agentes
+
+- **Idioma:** interface, mensagens de erro e documentação do produto em português do Brasil. Código e nomes de variáveis em inglês.
+- **Escopo:** implemente o próximo item não concluído do `TODO.md`; não antecipe marcos.
+- **Testes:** toda regra de servidor nova ou alterada precisa de teste. Os testes não chamam a IA real nem um MCP real; use dados simulados e um MCP falso em processo.
+- **Verificações antes de terminar:** `npm run typecheck`, `npm test` e `npm run build` precisam passar.
+- **Schema:** ao mudar `server/schema.ts`, rode `npm run db:generate` e commite a migração gerada.
+- **Segurança:** não logue tokens, cabeçalhos de autorização, SQL com valores sensíveis nem payloads de MCP. Não exponha campos internos em respostas.
+- **Somente leitura:** jamais inclua uma ferramenta MCP de escrita na allowlist da v1, mesmo que o servidor a ofereça.
+- **Não remova** `/api/health`, o healthcheck do Dockerfile nem o tratamento de `SIGTERM` no servidor.
+- **Não adicione** autenticação, cadastro, papéis ou compartilhamento na v1; apenas preserve a costura (`ownerId`, `createdBy`, `currentUser()`).
+- **Não adicione PWA** na v1.
+- **Commits:** mensagens curtas no imperativo, em português. Um commit por mudança coerente.
+- **Dependências:** prefira as já escolhidas. Nova dependência exige justificativa no `TODO.md`.
+- **Dúvida de escopo:** pare e pergunte em vez de inventar.
+
+## Definição de pronto
+
+Uma tarefa só termina quando:
+
+- o comportamento pedido funciona no fluxo real (API + tela);
+- há teste cobrindo a regra de servidor alterada;
+- `typecheck`, `test` e `build` passam;
+- nenhuma credencial, SQL ou argumento interno aparece no navegador ou em log;
+- a tela funciona no celular;
+- o `TODO.md` foi atualizado (item marcado e decisões registradas).
