@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, Maximize2, Menu, MessageSquare, Minimize2, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
+import { BarChart3, Database, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { ChatPane } from "@/components/ChatPane";
@@ -40,6 +40,7 @@ export default function App() {
   const [tab, setTab] = useState<"chat" | "dashboard">("chat");
   const [notice, setNotice] = useState<string | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [creatingDemo, setCreatingDemo] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   const theme = useTheme();
 
@@ -156,6 +157,23 @@ export default function App() {
     setDashboardId(null);
     await loadConversation(conv.id, true);
     await refreshList();
+  }
+
+  async function createDemo() {
+    if (!conv) return;
+    setCreatingDemo(true);
+    try {
+      const r = await api<{ dashboardId: string }>(`/api/conversations/${conv.id}/demo`, { method: "POST" });
+      setDashboardId(r.dashboardId);
+      setReloadKey((k) => k + 1);
+      setTab("dashboard");
+      await loadConversation(conv.id, true);
+      await refreshList();
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setCreatingDemo(false);
+    }
   }
 
   const send = useCallback(
@@ -405,9 +423,13 @@ export default function App() {
                   {dashboardId ? (
                     <DashboardPanel dashboardId={dashboardId} reloadKey={reloadKey} onAction={onDashboardAction} onDeleted={dashboardDeleted} />
                   ) : (
-                    <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+                    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                       <BarChart3 className="size-8 text-muted-foreground/50" />
                       <p className="text-sm text-muted-foreground">A dashboard aparece aqui quando a IA montar uma.</p>
+                      <Button variant="outline" size="sm" onClick={createDemo} disabled={creatingDemo}>
+                        {creatingDemo ? <Loader2 className="animate-spin" /> : <BarChart3 />}
+                        Criar dashboard de exemplo
+                      </Button>
                     </div>
                   )}
                 </section>

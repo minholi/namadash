@@ -190,6 +190,7 @@ const BarChart = createComponentImplementation(BarChartApi, ({ props }) => {
           {(props.legend ?? props.series.length > 1) && <Legend {...s.legendProps} />}
           {props.series.map((x, i) => (
             <Bar
+              isAnimationActive={false}
               key={x.key}
               dataKey={x.key}
               name={x.label ?? x.key}

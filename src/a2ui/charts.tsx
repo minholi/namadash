@@ -123,6 +123,7 @@ export const AreaChart = createComponentImplementation(AreaChartApi, ({ props })
           {(props.legend ?? props.series.length > 1) && <Legend {...s.legendProps} />}
           {props.series.map((x, i) => (
             <Area
+              isAnimationActive={false}
               key={x.key}
               type="monotone"
               dataKey={x.key}

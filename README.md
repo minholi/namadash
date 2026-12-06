@@ -69,6 +69,7 @@ O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `
 - Dashboards A2UI com indicadores, gráficos e tabelas.
 - Filtros, atualização manual e automática, congelar e versionamento.
 - Fonte simulada com schema `demo` (pedidos, leads e metas) e modo demonstração sem chave de IA.
+- **Dashboard de exemplo com dados do Banco Mundial** (PIB per capita), criada pelo botão "Criar dashboard de exemplo" ou pelo modo demonstração.
 - **Fonte MCP genérica**: descoberta de ferramentas, allowlist somente leitura, consultas de dashboard com replay, normalização de resultados e diagnóstico na tela.
 - Interface responsiva com tema claro/escuro.
 

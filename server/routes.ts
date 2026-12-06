@@ -2,6 +2,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { chatTurn } from "./chat";
+import { publishDemo } from "./demo";
 import {
   dashboardForUser,
   freezeDashboard,
@@ -394,6 +395,35 @@ api.openapi(
     const user = currentUser(c);
     const [conv] = await db.insert(conversations).values({ ownerId: user.id }).returning();
     return c.json({ id: conv.id }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/conversations/{id}/demo",
+    tags: ["Conversas"],
+    summary: "Cria uma dashboard de exemplo para a fonte conectada",
+    request: { params: IdParam },
+    responses: {
+      200: {
+        description: "Exemplo criado.",
+        content: {
+          "application/json": {
+            schema: z.object({ ok: z.boolean(), dashboardId: z.string(), title: z.string(), messageId: z.string() }),
+          },
+        },
+      },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const conv = await ownedConversation(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    const result = await publishDemo(conv.id, user.id, dataSource);
+    if (!result.ok) return c.json({ error: result.errors.join("; ") }, 400);
+    return c.json({ ok: true, dashboardId: result.dashboardId, title: result.title, messageId: result.messageId }, 200);
   },
 );
 

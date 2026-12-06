@@ -178,6 +178,8 @@ Regras:
 
 Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem atualizar o cliente e os testes.
 
+**Modo demonstração:** sem `OPENAI_API_KEY`, o chat publica um exemplo adequado à fonte (`simulated` ou Banco Mundial/Data360). O botão "Criar dashboard de exemplo" usa o mesmo caminho (`publishDemo`) e funciona mesmo com a chave configurada. Novas fontes podem ganhar um exemplo em `server/demo.ts`.
+
 ## Rotas planejadas
 
 ```text

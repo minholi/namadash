@@ -1,6 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import OpenAI from "openai";
 import { CATALOG_INSTRUCTIONS } from "./catalogo";
+import { demoDashboardFor, type Demo } from "./demo";
 import { dataSource } from "./sources";
 import type { DataSource } from "./sources";
 import { publishDashboard } from "./dashboards";
@@ -295,14 +296,14 @@ export async function chatTurn(conversationId: string, userId: string, userText:
     emit({ type: "text", delta });
   };
 
-  const demo = !process.env.OPENAI_API_KEY;
+  const demoMode = !process.env.OPENAI_API_KEY;
   try {
     const prepared = await prepareTools(source);
     const ctx = { conversationId, messageId: assistantRow.id, userId, emit, source, prepared };
-    if (demo && source.kind === "simulated") {
-      await demoTurn(ctx, say);
-    } else if (demo) {
-      say("A fonte MCP está configurada, mas a chave da IA ainda não. Preencha `OPENAI_API_KEY` para conversar com os dados.");
+    if (demoMode) {
+      const example = await demoDashboardFor(source);
+      if (example) await demoTurn(ctx, say, example, true);
+      else say("A fonte MCP está configurada, mas não há uma dashboard de exemplo para ela. Preencha `OPENAI_API_KEY` para conversar com os dados.");
     } else {
       const client = new OpenAI();
       const history = await db
@@ -361,7 +362,7 @@ export async function chatTurn(conversationId: string, userId: string, userText:
   } finally {
     await db.update(messages).set({ content: reply.trim() || "(sem resposta)" }).where(eq(messages.id, assistantRow.id));
     await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, conversationId));
-    emit({ type: "done", demo });
+    emit({ type: "done", demo: demoMode });
   }
 }
 
@@ -370,75 +371,16 @@ export async function chatTurn(conversationId: string, userId: string, userText:
 async function demoTurn(
   ctx: { conversationId: string; messageId: string; userId: string; emit: Emit; source: DataSource; prepared: PreparedTools },
   say: (t: string) => void,
+  example: Demo,
+  noKey: boolean,
 ) {
-  say(
-    "**Modo demonstração:** a chave da IA ainda não foi configurada, então não estou lendo sua pergunta. " +
-      "Montei uma dashboard de exemplo com dados fictícios para você testar o restante do app " +
-      "(atualização automática, congelar, versionar).\n\n",
-  );
-  const result = await publishDashboard(ctx.conversationId, ctx.messageId, ctx.userId, DEMO_DASHBOARD, ctx.source);
+  if (noKey) say("**Modo demonstração:** a chave da IA ainda não foi configurada, então não estou lendo sua pergunta. ");
+  say(example.intro);
+  const result = await publishDashboard(ctx.conversationId, ctx.messageId, ctx.userId, example.dashboard, ctx.source);
   if (result.ok) {
     ctx.emit({ type: "dashboard", id: result.dashboardId });
-    say("Mude o período ou o canal no painel de filtros e use **Atualizar** para ver os números mudarem.");
+    say(example.hint);
   } else {
     say("Não consegui montar o exemplo: " + result.errors.join("; "));
   }
 }
-
-const DEMO_DASHBOARD = {
-  title: "Pedidos e receita (exemplo)",
-  params: [
-    { name: "inicio", label: "Início", type: "date", default: "2025-01-01" },
-    { name: "canal", label: "Canal", type: "select", default: "", options: ["Orgânico", "Mídia paga", "Parcerias", "Indicação"] },
-  ],
-  queries: [
-    {
-      id: "totais",
-      title: "Totais do período",
-      sql: "select count(*) as pedidos, coalesce(sum(valor),0) as receita, round(avg(valor)) as ticket_medio, round(100.0 * count(*) filter (where status = 'cancelado') / nullif(count(*),0), 1) as cancelamento from demo.pedidos where data_pedido >= {{inicio}}::date and ({{canal}}::text = '' or canal = {{canal}}::text)",
-    },
-    {
-      id: "por_mes",
-      title: "Pedidos e receita por mês",
-      sql: "select to_char(date_trunc('month', data_pedido), 'YYYY-MM') as mes, count(*) as pedidos, coalesce(sum(valor),0) as receita from demo.pedidos where data_pedido >= {{inicio}}::date and ({{canal}}::text = '' or canal = {{canal}}::text) group by 1 order by 1",
-    },
-    {
-      id: "por_canal",
-      title: "Receita por canal",
-      sql: "select canal, coalesce(sum(valor),0) as receita, count(*) as pedidos from demo.pedidos where data_pedido >= {{inicio}}::date and ({{canal}}::text = '' or canal = {{canal}}::text) group by 1 order by 2 desc",
-    },
-    {
-      id: "por_produto",
-      title: "Produtos com mais receita",
-      sql: "select produto, count(*) as pedidos, coalesce(sum(valor),0) as receita, round(avg(valor)) as ticket_medio from demo.pedidos where data_pedido >= {{inicio}}::date and ({{canal}}::text = '' or canal = {{canal}}::text) group by 1 order by 3 desc limit 8",
-    },
-  ],
-  components: [
-    { id: "root", component: "Column", children: ["titulo", "sub", "kpis", "graficos", "tabela", "acoes"] },
-    { id: "titulo", component: "Text", text: "## Pedidos e receita" },
-    { id: "sub", component: "Text", text: "Exemplo com dados fictícios. Use os filtros para mudar o período e o canal.", variant: "caption" },
-    { id: "kpis", component: "Row", children: ["k1", "k2", "k3", "k4"] },
-    { id: "k1", component: "Stat", label: "Pedidos", value: { "@path": "/data/totais/0/pedidos" }, format: "number" },
-    { id: "k2", component: "Stat", label: "Receita", value: { "@path": "/data/totais/0/receita" }, format: "currency" },
-    { id: "k3", component: "Stat", label: "Ticket médio", value: { "@path": "/data/totais/0/ticket_medio" }, format: "currency" },
-    { id: "k4", component: "Stat", label: "Cancelamento", value: { "@path": "/data/totais/0/cancelamento" }, format: "percent", caption: "Pedidos cancelados sobre o total" },
-    { id: "graficos", component: "Row", children: ["g1", "g2"] },
-    { id: "g1", component: "LineChart", title: "Receita por mês", data: { "@path": "/data/por_mes" }, xKey: "mes", series: [{ key: "receita", label: "Receita" }], format: "currency" },
-    { id: "g2", component: "PieChart", title: "Receita por canal", data: { "@path": "/data/por_canal" }, nameKey: "canal", valueKey: "receita", format: "currency" },
-    {
-      id: "tabela",
-      component: "DataTable",
-      title: "Produtos com mais receita",
-      data: { "@path": "/data/por_produto" },
-      columns: [
-        { key: "produto", label: "Produto" },
-        { key: "pedidos", label: "Pedidos", format: "number" },
-        { key: "receita", label: "Receita", format: "currency" },
-        { key: "ticket_medio", label: "Ticket médio", format: "currency" },
-      ],
-    },
-    { id: "acoes", component: "Row", children: ["b1"] },
-    { id: "b1_t", component: "Text", text: "Detalhar por região" },
-    { id: "b1", component: "Button", child: "b1_t", variant: "primary", action: { event: { name: "drill_down", context: { pedido: "Detalhar os pedidos por região e por categoria" } } } },
-  ],
-};

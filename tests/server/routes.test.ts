@@ -125,6 +125,16 @@ describe("conversas", () => {
     expect((await call("DELETE", `/api/conversations/${id}`)).status).toBe(200);
     expect((await call("GET", `/api/conversations/${id}`)).status).toBe(404);
   });
+
+  it("cria uma dashboard de exemplo na conversa", async () => {
+    const id = await newConversation();
+    const r = await call("POST", `/api/conversations/${id}/demo`);
+    expect(r.status).toBe(200);
+    expect(r.body.dashboardId).toBeTruthy();
+    const after = await call("GET", `/api/conversations/${id}`);
+    expect(after.body.dashboards).toHaveLength(1);
+    expect(after.body.messages).toHaveLength(1);
+  });
 });
 
 describe("apagar", () => {
