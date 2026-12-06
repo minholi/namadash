@@ -90,20 +90,22 @@ namadash/
 
 ## Fonte de dados: contrato e perfis
 
-O contrato `DataSource` deve cobrir, no mínimo:
+O contrato `DataSource` cobre:
 
-- `name`, `kind`, `simulated`
-- `isConnected()` e `connectUrl()` quando o MCP exigir OAuth
+- `name`, `kind`, `simulated`, `sql` (a fonte aceita `tool: "sql"`?)
 - `describe()` — texto para o prompt do modelo (instruções do servidor, ferramentas e schema)
-- `listTools()` — ferramentas descobertas, com classificação leitura/escrita
-- `callTool(name, args)` — execução de uma ferramenta permitida
+- `listTools()` — ferramentas descobertas, com `readOnly` e `queryCapable`
+- `callTool(name, args, maxRows?)` — execução de uma ferramenta permitida
 - `runQuery(def, params)` — execução de uma consulta de dashboard e normalização para `{ columns, rows, truncated }`
+- `probe()` e `close()` — teste de conexão e encerramento
+
+O perfil MCP aplica uma allowlist: usa `annotations.readOnlyHint` quando existe; senão, heurística por nome/descrição (palavras de escrita vencem). `MCP_READ_TOOLS` e `MCP_QUERY_TOOLS` podem sobrescrever a classificação. Nenhuma ferramenta de escrita é exposta ao modelo.
 
 ### Perfis
 
 - **`simulated`** (padrão): schema `demo` criado em um PGlite em memória no start. Permite rodar o app inteiro sem configuração externa.
-- **`mcp` genérico**: conecta em qualquer servidor MCP Streamable HTTP (ou stdio), descobre ferramentas, aplica a allowlist de leitura e expõe as ferramentas ao modelo.
-- **`metabase`**: perfil especializado no MCP nativo do Metabase. Usa OAuth, normaliza respostas e conhece as ferramentas de consulta.
+- **`mcp` genérico**: conecta em qualquer servidor MCP Streamable HTTP, descobre ferramentas, aplica a allowlist de leitura e expõe as ferramentas ao modelo.
+- **`metabase`**: perfil especializado no MCP nativo do Metabase. Usa OAuth, normaliza respostas e conhece as ferramentas de consulta (M3).
 
 ### Modelo de consulta de dashboard
 
@@ -111,15 +113,15 @@ O contrato `DataSource` deve cobrir, no mínimo:
 type QueryDef = {
   id: string;          // minúsculas, números e _
   title: string;
-  tool: string;        // ferramenta MCP de leitura
+  tool: string;        // ferramenta MCP de leitura (ou "sql" na fonte simulada)
   args: unknown;       // argumentos validados pelo schema da ferramenta
 };
 ```
 
-- No perfil `simulated`, `tool` é `sql` e `args` contém o SQL.
-- No perfil `metabase`, as consultas podem usar `execute_sql`, `execute_query` ou `run_saved_question`.
-- Parâmetros interativos são suportados onde a ferramenta permitir (por exemplo, `template_tag_values` no `execute_sql`). Onde não houver suporte, a dashboard funciona sem filtros dinâmicos e a UI avisa.
-- A execução de uma consulta deve validar a ferramenta contra a allowlist e os argumentos contra o schema descoberto.
+- Na fonte `simulated`, `tool` é `sql` e `args` contém o SQL.
+- Na fonte MCP, `tool` precisa estar na allowlist e ser `queryCapable`. A IA publica `{ id, title, tool, args }`.
+- Parâmetros: no SQL, use `{{nome}}` e `params`; em `args` de MCP, use `{"$param":"nome"}`. O servidor troca o objeto pelo valor antes de chamar a ferramenta — nunca concatene valores em texto.
+- A execução valida a ferramenta contra a allowlist, os argumentos contra o schema descoberto e os `$param` contra os filtros declarados.
 
 ### Metabase: pontos conhecidos
 
@@ -143,11 +145,12 @@ OPENAI_MODEL=
 DATA_SOURCE=simulated          # simulated | mcp
 MCP_PROFILE=auto               # auto | generic | metabase
 MCP_URL=
-MCP_TRANSPORT=http             # http | stdio
+MCP_TRANSPORT=http             # http (stdio entra depois)
 MCP_AUTH=none                  # none | bearer | oauth
 MCP_TOKEN=
 MCP_HEADERS=                   # JSON opcional
 MCP_READ_TOOLS=                # lista separada por vírgula; override da allowlist
+MCP_QUERY_TOOLS=               # lista separada por vírgula; ferramentas que alimentam dashboards
 MCP_TOKEN_KEY=                 # 32 bytes em base64; obrigatório quando houver tokens guardados
 
 # Aplicação

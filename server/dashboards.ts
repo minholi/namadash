@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { checkComponents } from "./catalogo";
-import { assertReadOnly, dataSource, placeholdersOf } from "./sources";
+import { assertReadOnly, dataSource, paramRefsOf, placeholdersOf, type DataSource } from "./sources";
 import { db } from "./db";
 import { conversations, dashboardSnapshots, dashboards, REFRESH_MINUTES, type ParamDef, type QueryDef } from "./schema";
 
@@ -17,10 +17,15 @@ const paramDefSchema = z.object({
   options: z.array(z.string()).max(60).optional(),
 });
 
-const queryDefSchema = z.object({
+const queryInputSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_]{0,40}$/, "id de consulta: minúsculas, números e _, começando por letra"),
   title: z.string().min(1).max(120),
-  sql: z.string().min(1).max(8000),
+  /** Atalho para a fonte simulada/SQL. */
+  sql: z.string().min(1).max(8000).optional(),
+  /** Ferramenta MCP que alimenta a consulta. */
+  tool: z.string().min(1).max(120).optional(),
+  /** Argumentos da ferramenta, possivelmente com {"$param":"nome"}. */
+  args: z.unknown().optional(),
 });
 
 /** Intervalo de atualização permitido, ou null para "congelada". */
@@ -35,9 +40,11 @@ export const publishSchema = z.object({
   /** Opcional: ao republicar, mantém o intervalo da dashboard anterior da conversa. */
   refreshMinutes: refreshMinutesSchema.optional(),
   params: z.array(paramDefSchema).max(12).default([]),
-  queries: z.array(queryDefSchema).min(1).max(30),
+  queries: z.array(queryInputSchema).min(1).max(30),
   components: z.array(z.unknown()),
 });
+
+export type QueryInput = z.infer<typeof queryInputSchema>;
 
 /** Preenche padrões, converte pelo tipo e descarta qualquer coisa que não seja parâmetro declarado. */
 export function resolveParams(defs: ParamDef[], given: Record<string, unknown> = {}): Record<string, unknown> {
@@ -72,22 +79,26 @@ export function resolveParams(defs: ParamDef[], given: Record<string, unknown> =
   return out;
 }
 
-/** Extrai o SQL de uma consulta guardada. No M1 a única ferramenta é "sql". */
-export function sqlOf(def: QueryDef): string {
-  if (def.tool !== "sql") throw new Error(`Ferramenta "${def.tool}" não é suportada nesta fonte.`);
-  const args = def.args as { sql?: unknown } | null;
-  if (!args || typeof args.sql !== "string" || !args.sql.trim()) throw new Error(`Consulta "${def.id}" está sem SQL.`);
-  return args.sql;
+/** Converte o formato aceito da IA para a definição guardada. */
+export function normalizeQuery(q: QueryInput, source: DataSource): QueryDef {
+  if (q.sql !== undefined) {
+    if (!source.sql) throw new Error(`Consulta "${q.id}": esta fonte não aceita SQL; use "tool" e "args".`);
+    return { id: q.id, title: q.title, tool: "sql", args: { sql: q.sql } };
+  }
+  if (q.tool !== undefined && q.args !== undefined) {
+    return { id: q.id, title: q.title, tool: q.tool, args: q.args };
+  }
+  throw new Error(`Consulta "${q.id}": informe "sql" (fonte SQL) ou "tool" + "args" (fonte MCP).`);
 }
 
 /** Roda todas as consultas. Uma consulta com erro é reportada, não derruba as demais. */
-export async function runQueries(queries: QueryDef[], params: Record<string, unknown>) {
+export async function runQueries(queries: QueryDef[], params: Record<string, unknown>, source: DataSource = dataSource) {
   const data: Record<string, unknown[]> = {};
   const errors: Record<string, string> = {};
   await Promise.all(
     queries.map(async (q) => {
       try {
-        data[q.id] = (await dataSource.query(sqlOf(q), params, MAX_ROWS)).rows;
+        data[q.id] = (await source.runQuery(q, params)).rows;
       } catch (e) {
         data[q.id] = [];
         errors[q.id] = e instanceof Error ? e.message : "Erro ao consultar.";
@@ -107,6 +118,7 @@ export async function publishDashboard(
   messageId: string | null,
   userId: string,
   input: unknown,
+  source: DataSource = dataSource,
 ): Promise<PublishResult> {
   const parsed = publishSchema.safeParse(input);
   if (!parsed.success) {
@@ -115,18 +127,46 @@ export async function publishDashboard(
   const { title, params, queries, components, refreshMinutes } = parsed.data;
   const errors: string[] = [];
 
+  let tools: Awaited<ReturnType<DataSource["listTools"]>> = [];
+  if (source.kind === "mcp") {
+    try {
+      tools = await source.listTools();
+    } catch (e) {
+      return { ok: false, errors: [`Não foi possível ler as ferramentas da fonte: ${e instanceof Error ? e.message : "erro"}`] };
+    }
+  }
+
   const ids = new Set<string>();
+  const stored: QueryDef[] = [];
   for (const q of queries) {
     if (ids.has(q.id)) errors.push(`id de consulta repetido: "${q.id}".`);
     ids.add(q.id);
     try {
-      assertReadOnly(q.sql);
+      const def = normalizeQuery(q, source);
+      if (def.tool === "sql") {
+        const sql = (def.args as { sql: string }).sql;
+        assertReadOnly(sql);
+        const known = new Set(params.map((p) => p.name));
+        for (const name of placeholdersOf(sql)) {
+          if (!known.has(name)) errors.push(`Consulta "${q.id}" usa {{${name}}}, mas esse parâmetro não foi declarado em params.`);
+        }
+      } else {
+        const tool = tools.find((t) => t.name === def.tool);
+        if (!tool) errors.push(`Consulta "${q.id}": a ferramenta "${def.tool}" não existe nesta fonte.`);
+        else if (!tool.readOnly) errors.push(`Consulta "${q.id}": a ferramenta "${def.tool}" é de escrita.`);
+        else if (!tool.queryCapable) errors.push(`Consulta "${q.id}": a ferramenta "${def.tool}" não pode alimentar dashboards.`);
+        if (!def.args || typeof def.args !== "object" || Array.isArray(def.args)) {
+          errors.push(`Consulta "${q.id}": "args" precisa ser um objeto.`);
+        }
+        if (JSON.stringify(def.args ?? {}).length > 20_000) errors.push(`Consulta "${q.id}": argumentos grandes demais.`);
+        const known = new Set(params.map((p) => p.name));
+        for (const name of paramRefsOf(def.args)) {
+          if (!known.has(name)) errors.push(`Consulta "${q.id}" usa $param "${name}", mas esse parâmetro não foi declarado em params.`);
+        }
+      }
+      stored.push(def);
     } catch (e) {
-      errors.push(`Consulta "${q.id}": ${(e as Error).message}`);
-    }
-    const known = new Set(params.map((p) => p.name));
-    for (const name of placeholdersOf(q.sql)) {
-      if (!known.has(name)) errors.push(`Consulta "${q.id}" usa {{${name}}}, mas esse parâmetro não foi declarado em params.`);
+      errors.push(e instanceof Error ? e.message : `Consulta "${q.id}" inválida.`);
     }
   }
   const check = checkComponents(components, ids);
@@ -140,8 +180,7 @@ export async function publishDashboard(
     return { ok: false, errors: [(e as Error).message] };
   }
 
-  const storedQueries: QueryDef[] = queries.map((q) => ({ id: q.id, title: q.title, tool: "sql", args: { sql: q.sql } }));
-  const { data, errors: queryErrors } = await runQueries(storedQueries, values);
+  const { data, errors: queryErrors } = await runQueries(stored, values, source);
   if (Object.keys(queryErrors).length) {
     return {
       ok: false,
@@ -168,9 +207,9 @@ export async function publishDashboard(
       messageId,
       title,
       components,
-      queries: storedQueries,
+      queries: stored,
       paramDefs: params,
-      sourceName: dataSource.name,
+      sourceName: source.name,
       refreshMinutes: interval,
       createdBy: userId,
     })
@@ -197,11 +236,12 @@ export async function refreshDashboard(
   given: Record<string, unknown>,
   save: boolean,
   label?: string,
+  source: DataSource = dataSource,
 ) {
   const [dash] = await db.select().from(dashboards).where(eq(dashboards.id, dashboardId));
   if (!dash) throw new Error("Dashboard não encontrada.");
   const params = resolveParams(dash.paramDefs, given);
-  const { data, errors } = await runQueries(dash.queries, params);
+  const { data, errors } = await runQueries(dash.queries, params, source);
   const failed = Object.keys(errors).length ? errors : null;
   if (!save) {
     return { id: null, seq: null, label: null, params, data, errors: failed, createdAt: new Date(), createdBy: userId, pinned: false };
@@ -234,8 +274,14 @@ export async function refreshDashboard(
 }
 
 /** Congela: grava os números como versão e desliga a atualização automática. */
-export async function freezeDashboard(dashboardId: string, userId: string, given: Record<string, unknown>, label?: string) {
-  const snap = await refreshDashboard(dashboardId, userId, given, true, label?.trim() || "Congelada");
+export async function freezeDashboard(
+  dashboardId: string,
+  userId: string,
+  given: Record<string, unknown>,
+  label?: string,
+  source: DataSource = dataSource,
+) {
+  const snap = await refreshDashboard(dashboardId, userId, given, true, label?.trim() || "Congelada", source);
   await db.update(dashboards).set({ refreshMinutes: null }).where(eq(dashboards.id, dashboardId));
   return snap;
 }

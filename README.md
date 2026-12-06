@@ -38,17 +38,18 @@ Para usar uma fonte MCP:
 ```dotenv
 DATA_SOURCE=mcp
 MCP_PROFILE=auto
-MCP_URL=https://exemplo.com/api/mcp
-MCP_AUTH=oauth
-PUBLIC_URL=http://localhost:5173
-MCP_TOKEN_KEY=...
+MCP_URL=https://exemplo.com/mcp
+MCP_AUTH=bearer
+MCP_TOKEN=...
 ```
 
 - `MCP_AUTH=none` para servidores locais sem autenticação.
 - `MCP_AUTH=bearer` com `MCP_TOKEN` para servidores com token fixo.
-- `MCP_AUTH=oauth` para servidores com OAuth (o Metabase é o primeiro alvo).
+- `MCP_AUTH=oauth` entra no M3 (Metabase).
+- `MCP_READ_TOOLS` e `MCP_QUERY_TOOLS` (listas separadas por vírgula) sobrescrevem a classificação automática de leitura/consulta.
+- `MCP_TOKEN_KEY` precisa ter 32 bytes em base64 (`openssl rand -base64 32`) e é usada para criptografar tokens OAuth.
 
-`MCP_TOKEN_KEY` precisa ter 32 bytes em base64 (`openssl rand -base64 32`) e é usada para criptografar os tokens guardados.
+Na tela, clique no selo da fonte (por exemplo, "Dados simulados" ou "MCP") para ver as ferramentas descobertas, o que é leitura, o que alimenta dashboards e testar a conexão. A mesma informação fica em `GET /api/source`; o teste, em `POST /api/source/probe`.
 
 ## Publicar
 
@@ -60,6 +61,7 @@ O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `
 - Dashboards A2UI com indicadores, gráficos e tabelas.
 - Filtros, atualização manual e automática, congelar e versionamento.
 - Fonte simulada com schema `demo` (pedidos, leads e metas) e modo demonstração sem chave de IA.
+- **Fonte MCP genérica**: descoberta de ferramentas, allowlist somente leitura, consultas de dashboard com replay, normalização de resultados e diagnóstico na tela.
 - Interface responsiva com tema claro/escuro.
 
-A conexão com servidores MCP reais e o perfil Metabase entram nos marcos M2 e M3. Veja o `TODO.md` e as regras no `AGENTS.md`.
+O perfil específico do Metabase (OAuth e ferramentas nativas) entra no M3. Veja o `TODO.md` e as regras no `AGENTS.md`.

@@ -1,3 +1,5 @@
+import type { QueryDef } from "../schema";
+
 // Contrato comum a todas as fontes e os utilitários de SQL somente leitura.
 
 export type QueryResult = {
@@ -6,22 +8,50 @@ export type QueryResult = {
   truncated: boolean;
 };
 
+/** O que uma ferramenta MCP devolve, já normalizado. `data` guarda objetos que não são tabelas. */
+export type ToolResult = {
+  columns: string[];
+  rows: Record<string, unknown>[];
+  text?: string;
+  data?: unknown;
+  truncated: boolean;
+  /** True quando a ferramenta devolveu uma tabela (mesmo que vazia). */
+  tabular: boolean;
+};
+
+export type ToolInfo = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  readOnly: boolean;
+  queryCapable: boolean;
+};
+
 export interface DataSource {
   /** Identificador curto guardado com a dashboard ("simulated", "mcp"). */
   name: string;
   kind: "simulated" | "mcp";
   /** Verdadeiro enquanto os números são fictícios. A tela mostra um aviso. */
   simulated: boolean;
+  /** True quando a fonte aceita QueryDef com tool "sql" (a fonte simulada aceita). */
+  sql: boolean;
   /** Texto para o prompt do modelo descrevendo o que pode ser consultado. */
   describe(): Promise<string>;
-  /** Roda uma consulta de leitura. `params` preenche os marcadores {{nome}}. */
-  query(sql: string, params: Record<string, unknown>, maxRows: number): Promise<QueryResult>;
+  /** Ferramentas descobertas, com classificação de leitura e de consulta. */
+  listTools(): Promise<ToolInfo[]>;
+  /** Executa uma ferramenta de leitura. `maxRows` limita o tamanho da tabela devolvida. */
+  callTool(name: string, args: Record<string, unknown>, maxRows?: number): Promise<ToolResult>;
+  /** Reexecuta a definição de uma consulta de dashboard. */
+  runQuery(def: QueryDef, params: Record<string, unknown>): Promise<QueryResult>;
+  /** Testa a conexão e devolve as instruções do servidor, quando existirem. */
+  probe?(): Promise<{ ok: true; instructions?: string; tools: number }>;
+  close?(): Promise<void>;
 }
 
 /** Lançado quando a fonte exige uma conexão que ainda não existe. */
 export class NotConnectedError extends Error {
-  constructor() {
-    super("Conecte a fonte de dados antes de consultar os números.");
+  constructor(message = "Conecte a fonte de dados antes de consultar os números.") {
+    super(message);
     this.name = "NotConnectedError";
   }
 }
@@ -66,4 +96,33 @@ export function assertReadOnly(sql: string): string {
 /** Marcadores {{nome}} presentes no SQL, sem repetição. */
 export function placeholdersOf(sql: string): string[] {
   return [...new Set([...sql.matchAll(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g)].map((m) => m[1]))];
+}
+
+/** Nomes de parâmetros referenciados por `{ "$param": "nome" }` dentro dos argumentos. */
+export function paramRefsOf(value: unknown): string[] {
+  const refs = new Set<string>();
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) {
+      v.forEach(walk);
+      return;
+    }
+    if (!v || typeof v !== "object") return;
+    const obj = v as Record<string, unknown>;
+    if (typeof obj.$param === "string") refs.add(obj.$param);
+    Object.values(obj).forEach(walk);
+  };
+  walk(value);
+  return [...refs];
+}
+
+/** Troca `{ "$param": "nome" }` pelo valor do filtro, sem concatenar texto em SQL. */
+export function resolveParamRefs(value: unknown, params: Record<string, unknown>): unknown {
+  if (Array.isArray(value)) return value.map((v) => resolveParamRefs(v, params));
+  if (!value || typeof value !== "object") return value;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.$param === "string") {
+    if (!(obj.$param in params)) throw new Error(`Parâmetro "${obj.$param}" não foi informado.`);
+    return params[obj.$param];
+  }
+  return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, resolveParamRefs(v, params)]));
 }

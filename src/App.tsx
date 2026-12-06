@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Maximize2, Menu, MessageSquare, Minimize2, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
+import { BarChart3, Database, Maximize2, Menu, MessageSquare, Minimize2, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { ChatPane } from "@/components/ChatPane";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ConversationList } from "@/components/ConversationList";
 import { DashboardPanel } from "@/components/DashboardPanel";
+import { SourceDialog } from "@/components/SourceDialog";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
@@ -38,6 +39,7 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(() => localStorage.getItem("namadash:chat") !== "fechado");
   const [tab, setTab] = useState<"chat" | "dashboard">("chat");
   const [notice, setNotice] = useState<string | null>(null);
+  const [sourceOpen, setSourceOpen] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   const theme = useTheme();
 
@@ -272,9 +274,15 @@ export default function App() {
           namadash
         </h1>
         {config && (
-          <span className="hidden rounded-full bg-secondary/15 px-2 py-0.5 text-xs font-medium text-secondary sm:inline">
-            {config.source.kind === "simulated" ? "Dados simulados" : "MCP"}
-          </span>
+          <button
+            type="button"
+            onClick={() => setSourceOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-secondary/15 px-2 py-0.5 text-xs font-medium text-secondary transition-colors hover:bg-secondary/25"
+            title="Ver a fonte de dados e as ferramentas descobertas"
+          >
+            <span className="hidden sm:inline">{config.source.kind === "simulated" ? "Dados simulados" : "MCP"}</span>
+            <Database className="size-3" />
+          </button>
         )}
         {config?.demo && (
           <span className="hidden rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary sm:inline">
@@ -409,6 +417,7 @@ export default function App() {
         </main>
       </div>
       {confirmDialog}
+      {sourceOpen && <SourceDialog onClose={() => setSourceOpen(false)} />}
     </div>
   );
 }

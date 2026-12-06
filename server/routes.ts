@@ -140,6 +140,37 @@ const DashboardData = z
 
 const OkSchema = z.object({ ok: z.boolean() }).openapi("Ok");
 
+const SourceTool = z
+  .object({
+    name: z.string(),
+    description: z.string(),
+    readOnly: z.boolean(),
+    queryCapable: z.boolean(),
+    inputSchema: z.record(z.unknown()),
+  })
+  .openapi("SourceTool");
+
+const SourceInfo = z
+  .object({
+    kind: z.enum(["simulated", "mcp"]),
+    name: z.string(),
+    simulated: z.boolean(),
+    configured: z.boolean(),
+    connected: z.boolean(),
+    instructions: z.string().optional(),
+    error: z.string().optional(),
+    tools: z.array(SourceTool),
+  })
+  .openapi("SourceInfo");
+
+const ProbeResult = z
+  .object({
+    ok: z.boolean(),
+    tools: z.number(),
+    instructions: z.string().optional(),
+  })
+  .openapi("ProbeResult");
+
 const paramsError = {
   400: { description: "Pedido inválido.", content: { "application/json": { schema: ErrorSchema } } },
   404: { description: "Não encontrado.", content: { "application/json": { schema: ErrorSchema } } },
@@ -235,12 +266,88 @@ api.openapi(
         source: {
           kind: dataSource.kind,
           profile: dataSource.name,
-          configured: true,
-          connected: true,
+          configured: dataSource.kind === "simulated" || Boolean(process.env.MCP_URL),
+          connected: dataSource.kind === "simulated" || Boolean(process.env.MCP_URL),
         },
       },
       200,
     ),
+);
+
+// ---------- fonte de dados ----------
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/source",
+    tags: ["Fonte"],
+    summary: "Diagnóstico da fonte de dados",
+    responses: {
+      200: { description: "Estado da fonte e ferramentas descobertas.", content: { "application/json": { schema: SourceInfo } } },
+    },
+  }),
+  async (c) => {
+    const tools = await dataSource.listTools().catch(() => null);
+    if (!tools) {
+      return c.json(
+        {
+          kind: dataSource.kind,
+          name: dataSource.name,
+          simulated: dataSource.simulated,
+          configured: true,
+          connected: false,
+          error: "Não foi possível conectar à fonte de dados.",
+          tools: [],
+        },
+        200,
+      );
+    }
+    let instructions: string | undefined;
+    try {
+      instructions = (await dataSource.probe?.())?.instructions;
+    } catch {
+      // listTools já respondeu: as instruções são um extra
+    }
+    return c.json(
+      {
+        kind: dataSource.kind,
+        name: dataSource.name,
+        simulated: dataSource.simulated,
+        configured: true,
+        connected: true,
+        instructions,
+        tools: tools.map((t) => ({
+          name: t.name,
+          description: t.description.slice(0, 500),
+          readOnly: t.readOnly,
+          queryCapable: t.queryCapable,
+          inputSchema: t.inputSchema,
+        })),
+      },
+      200,
+    );
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/source/probe",
+    tags: ["Fonte"],
+    summary: "Testa a conexão com a fonte de dados",
+    responses: {
+      200: { description: "Fonte respondeu.", content: { "application/json": { schema: ProbeResult } } },
+      502: { description: "Fonte não respondeu.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    try {
+      const result = (await dataSource.probe?.()) ?? { ok: true, tools: (await dataSource.listTools()).length };
+      return c.json({ ok: true, tools: result.tools, instructions: result.instructions }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "A fonte não respondeu." }, 502);
+    }
+  },
 );
 
 // ---------- conversas ----------

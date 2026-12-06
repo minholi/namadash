@@ -1,5 +1,13 @@
 import { PGlite } from "@electric-sql/pglite";
-import { assertReadOnly, bindParams, type DataSource, type QueryResult } from "./sql";
+import type { QueryDef } from "../schema";
+import {
+  assertReadOnly,
+  bindParams,
+  type DataSource,
+  type QueryResult,
+  type ToolInfo,
+  type ToolResult,
+} from "./sql";
 
 // Dados fictícios, gerados do mesmo jeito a cada start, para o app inteiro rodar sem nenhum servidor externo.
 // O schema se chama "demo" de propósito: nada aqui é dado real.
@@ -58,6 +66,30 @@ from generate_series(date '2024-01-01', date_trunc('month', current_date)::date,
      unnest(array['Norte','Sul','Centro','Digital']) r;
 `;
 
+const TOOLS: ToolInfo[] = [
+  {
+    name: "describe_data",
+    description: "Devolve as tabelas e colunas disponíveis na fonte simulada.",
+    inputSchema: { type: "object", properties: {} },
+    readOnly: true,
+    queryCapable: false,
+  },
+  {
+    name: "run_query",
+    description: "Roda uma consulta SELECT de leitura. Use {{nome}} para parâmetros e passe os valores em params.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sql: { type: "string" },
+        params: { type: "object", additionalProperties: true },
+      },
+      required: ["sql"],
+    },
+    readOnly: true,
+    queryCapable: true,
+  },
+];
+
 let ready: Promise<PGlite> | null = null;
 
 function open(): Promise<PGlite> {
@@ -80,24 +112,47 @@ function plain(value: unknown): unknown {
 
 const NUMERIC_TYPES = new Set([1700, 700, 701]); // numeric, float4, float8
 
+async function run(sql: string, params: Record<string, unknown>, maxRows: number): Promise<QueryResult> {
+  const clean = assertReadOnly(sql);
+  const { text, values } = bindParams(clean, params);
+  const lite = await open();
+  const result = await lite.query<Record<string, unknown>>(`select * from (${text}) as q limit ${maxRows + 1}`, values);
+  const numeric = new Set(result.fields.filter((f) => NUMERIC_TYPES.has(f.dataTypeID)).map((f) => f.name));
+  const rows = result.rows.slice(0, maxRows).map((row) =>
+    Object.fromEntries(
+      Object.entries(row).map(([key, value]) => [key, numeric.has(key) && value !== null ? Number(value) : plain(value)]),
+    ),
+  );
+  return { columns: result.fields.map((f) => f.name), rows, truncated: result.rows.length > maxRows };
+}
+
 export const simulated: DataSource = {
   name: "simulated",
   kind: "simulated",
   simulated: true,
+  sql: true,
   async describe() {
     return DESCRIPTION;
   },
-  async query(sql, params, maxRows): Promise<QueryResult> {
-    const clean = assertReadOnly(sql);
-    const { text, values } = bindParams(clean, params);
-    const lite = await open();
-    const result = await lite.query<Record<string, unknown>>(`select * from (${text}) as q limit ${maxRows + 1}`, values);
-    const numeric = new Set(result.fields.filter((f) => NUMERIC_TYPES.has(f.dataTypeID)).map((f) => f.name));
-    const rows = result.rows.slice(0, maxRows).map((row) =>
-      Object.fromEntries(
-        Object.entries(row).map(([key, value]) => [key, numeric.has(key) && value !== null ? Number(value) : plain(value)]),
-      ),
-    );
-    return { columns: result.fields.map((f) => f.name), rows, truncated: result.rows.length > maxRows };
+  async listTools() {
+    return TOOLS;
+  },
+  async callTool(name, args): Promise<ToolResult> {
+    if (name === "describe_data") return { columns: [], rows: [], text: DESCRIPTION, truncated: false, tabular: false };
+    if (name === "run_query") {
+      const params = (args.params && typeof args.params === "object" ? args.params : {}) as Record<string, unknown>;
+      const result = await run(String(args.sql ?? ""), params, 100);
+      return { ...result, data: result, tabular: true };
+    }
+    throw new Error(`Ferramenta "${name}" não existe na fonte simulada.`);
+  },
+  async runQuery(def: QueryDef, params) {
+    if (def.tool !== "sql") throw new Error(`Ferramenta "${def.tool}" não é suportada pela fonte simulada.`);
+    const args = def.args as { sql?: unknown } | null;
+    if (!args || typeof args.sql !== "string") throw new Error(`Consulta "${def.id}" está sem SQL.`);
+    return run(args.sql, params, 500);
+  },
+  async probe() {
+    return { ok: true, tools: TOOLS.length };
   },
 };

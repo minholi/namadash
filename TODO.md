@@ -106,19 +106,21 @@ Objetivo: provar o produto de ponta a ponta sem depender de MCP nem de IA real.
 
 Objetivo: conectar em qualquer servidor MCP de dados somente leitura.
 
-- [ ] Cliente MCP com transporte Streamable HTTP e reconexão
-- [ ] Suporte a `MCP_AUTH=none` e `MCP_AUTH=bearer`
-- [ ] Descoberta de ferramentas (`tools/list`) e cache por processo
-- [ ] Classificação leitura/escrita e allowlist configurável
-- [ ] Exposição das ferramentas de leitura ao modelo com schema real
-- [ ] Normalização de resultados para `{ columns, rows, truncated }`
-- [ ] `QueryDef` com `tool` + `args` e replay de consulta
-- [ ] Parâmetros interativos quando a ferramenta suportar
-- [ ] Prompt com instruções do servidor e catálogo de ferramentas
-- [ ] `GET /api/source`, `POST /api/source/probe` e diagnóstico na tela
-- [ ] Testes com um MCP falso em processo (ferramenta de leitura, ferramenta de escrita e resultados malformados)
+- [x] Cliente MCP com transporte Streamable HTTP e reconexão
+- [x] Suporte a `MCP_AUTH=none` e `MCP_AUTH=bearer`
+- [x] Descoberta de ferramentas (`tools/list`) e cache por processo
+- [x] Classificação leitura/escrita e allowlist configurável
+- [x] Exposição das ferramentas de leitura ao modelo com schema real
+- [x] Normalização de resultados para `{ columns, rows, truncated }`
+- [x] `QueryDef` com `tool` + `args` e replay de consulta
+- [x] Parâmetros interativos quando a ferramenta suportar
+- [x] Prompt com instruções do servidor e catálogo de ferramentas
+- [x] `GET /api/source`, `POST /api/source/probe` e diagnóstico na tela
+- [x] Testes com um MCP falso em processo (ferramenta de leitura, ferramenta de escrita e resultados malformados)
 
 **Aceite:** com um MCP de teste, o chat consulta, publica dashboard, atualiza e recusa qualquer ferramenta de escrita; a tela mostra as ferramentas descobertas.
+
+**Concluído.** Cliente HTTP validado contra um servidor MCP real do SDK (teste de integração em porta efêmera), bearer enviado, descoberta, allowlist, normalização de tabelas (incluindo `cols`/`rows` em arrays), replay com `$param`, bloqueio de escrita e diagnóstico na tela. 113 testes passando.
 
 ### M3 — Perfil Metabase
 
