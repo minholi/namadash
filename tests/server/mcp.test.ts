@@ -221,6 +221,14 @@ describe("normalizeToolResult", () => {
     expect(normalizeToolResult({ structuredContent: { meta: 1 } })).toMatchObject({ data: { meta: 1 }, rows: [] });
   });
 
+  it("acha a tabela dentro de uma chave própria (groups, procurements...)", () => {
+    expect(normalizeToolResult({ structuredContent: { groups: [{ país: "Brasil", valor: 1 }] } })).toMatchObject({
+      columns: ["país", "valor"],
+      rows: [{ país: "Brasil", valor: 1 }],
+      tabular: true,
+    });
+  });
+
   it("recusa resultado com isError", () => {
     expect(() => normalizeToolResult({ isError: true, content: [{ type: "text", text: "deu erro" }] })).toThrow(/deu erro/);
   });

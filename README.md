@@ -51,7 +51,7 @@ MCP_TOKEN=...
 
 Na tela, clique no selo da fonte (por exemplo, "Dados simulados" ou "MCP") para ver as ferramentas descobertas, o que é leitura, o que alimenta dashboards e testar a conexão. A mesma informação fica em `GET /api/source`; o teste, em `POST /api/source/probe`.
 
-Para testar sem credenciais, o Open Data Portal (BetterGov.ph) expõe um MCP público em `https://data.bettergov.ph/mcp` (somente leitura, sem chave). Use `MCP_AUTH=none` e `MCP_QUERY_TOOLS=list_categories,list_publishers,search_datasets`.
+Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.
 
 ## Se a API não subir (erro 500 no Vite)
 

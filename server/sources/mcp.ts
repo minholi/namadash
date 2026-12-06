@@ -68,6 +68,14 @@ function tableOf(value: unknown): Table | null {
       if (nested) return nested;
     }
   }
+  // Muitas ferramentas embrulham a tabela em uma chave própria ("procurements", "groups", "rankings"...).
+  for (const [key, candidate] of Object.entries(obj)) {
+    if (["rows", "data", "results", "columns", "cols"].includes(key)) continue;
+    if (looksLikeRows(candidate)) {
+      const rows = candidate as Record<string, unknown>[];
+      return { columns: rows.length ? Object.keys(rows[0]) : [], rows };
+    }
+  }
   if (Array.isArray(obj.columns) && Array.isArray(obj.rows)) {
     return { columns: obj.columns as string[], rows: obj.rows as Record<string, unknown>[] };
   }
