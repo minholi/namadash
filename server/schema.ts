@@ -1,0 +1,126 @@
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+
+/** Perfis de fonte de dados suportados pela aplicação. */
+export type SourceKind = "simulated" | "mcp";
+
+/** Uma consulta que alimenta uma dashboard. O servidor guarda a definição, nunca os números. */
+export type QueryDef = {
+  id: string;
+  title: string;
+  tool: string;
+  args: unknown;
+};
+
+/** Um filtro que a pessoa pode mudar depois de a dashboard estar pronta. */
+export type ParamDef = {
+  name: string;
+  label: string;
+  type: "text" | "number" | "date" | "select";
+  default?: string | number | null;
+  options?: string[];
+};
+
+/** Intervalos de atualização automática oferecidos na tela, em minutos. */
+export const REFRESH_MINUTES = [5, 15, 30, 60, 360, 1440] as const;
+
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: text("owner_id").notNull().default("local"),
+    title: text("title").notNull().default("Nova conversa"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("conversations_owner_idx").on(t.ownerId)],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    content: text("content").notNull(),
+    authorId: text("author_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("messages_conversation_idx").on(t.conversationId, t.createdAt)],
+);
+
+export const dashboards = pgTable(
+  "dashboards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id"),
+    title: text("title").notNull(),
+    components: jsonb("components").notNull().$type<unknown[]>(),
+    queries: jsonb("queries").notNull().$type<QueryDef[]>(),
+    paramDefs: jsonb("param_defs").notNull().$type<ParamDef[]>(),
+    sourceName: text("source_name").notNull().default("simulated"),
+    /** Minutos entre atualizações; null significa congelada. */
+    refreshMinutes: integer("refresh_minutes"),
+    createdBy: text("created_by").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("dashboards_conversation_idx").on(t.conversationId, t.createdAt)],
+);
+
+export const dashboardSnapshots = pgTable(
+  "dashboard_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dashboardId: uuid("dashboard_id")
+      .notNull()
+      .references(() => dashboards.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    label: text("label"),
+    params: jsonb("params").notNull().$type<Record<string, unknown>>(),
+    data: jsonb("data").notNull().$type<Record<string, unknown[]>>(),
+    errors: jsonb("errors").$type<Record<string, string>>(),
+    pinned: boolean("pinned").notNull().default(false),
+    createdBy: text("created_by").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("snapshots_dashboard_idx").on(t.dashboardId, t.seq),
+    uniqueIndex("snapshots_dashboard_seq_unique").on(t.dashboardId, t.seq),
+  ],
+);
+
+/** Tokens OAuth de uma fonte MCP, sempre criptografados. */
+export const mcpConnections = pgTable("mcp_connections", {
+  sourceUrl: text("source_url").primaryKey(),
+  data: text("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Registro dinâmico do cliente OAuth por endereço de retorno. */
+export const mcpClients = pgTable("mcp_clients", {
+  redirectUrl: text("redirect_url").primaryKey(),
+  data: text("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Uma execução da IA, para métricas de custo e latência. */
+export const aiRuns = pgTable(
+  "ai_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "set null" }),
+    model: text("model").notNull(),
+    promptTokens: integer("prompt_tokens"),
+    completionTokens: integer("completion_tokens"),
+    totalTokens: integer("total_tokens"),
+    latencyMs: integer("latency_ms"),
+    toolCalls: integer("tool_calls"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_runs_created_idx").on(t.createdAt)],
+);

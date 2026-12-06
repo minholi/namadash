@@ -47,7 +47,7 @@ A fonte de dados é plugável. Qualquer servidor MCP de dados pode ser conectado
 
 ## Pendências de decisão
 
-- [ ] O repositório no GitHub será privado ou público? (sugestão: privado)
+- [x] O repositório no GitHub será privado ou público? (privado: `minholi/namadash`)
 - [ ] A instância do Metabase é OSS ou Pro/Enterprise? (define se o acesso headless por JWT será necessário depois)
 - [ ] O usuário de teste tem permissão de SQL nativo e o `execute_sql` está habilitado no Metabase?
 - [ ] A chave da OpenAI será própria do namadash ou a mesma já usada localmente?
@@ -59,21 +59,23 @@ A fonte de dados é plugável. Qualquer servidor MCP de dados pode ser conectado
 
 Objetivo: projeto roda, testa e builda vazio, com contrato e banco prontos.
 
-- [ ] `package.json` com scripts `dev`, `build`, `start`, `typecheck`, `test`, `test:watch`, `db:generate`
-- [ ] Configuração de TypeScript estrito, Vite, Tailwind, PostCSS e alias `@/`
-- [ ] Estrutura `src/` e `server/` conforme o `AGENTS.md`
-- [ ] Hono com `/api/health`, `/api/me` e `/api/config`
-- [ ] Middleware de erro, request id e logs estruturados
-- [ ] Drizzle + PGlite local + migração inicial
-- [ ] Tabelas: `conversations`, `messages`, `dashboards`, `dashboard_snapshots`, `mcp_connections`, `mcp_clients`, `ai_runs`
-- [ ] Índice único em `(dashboard_id, seq)`
-- [ ] OpenAPI em `/api/openapi.json` e documentação em `/api/docs`
-- [ ] Vitest configurado com banco em memória
-- [ ] Dockerfile com healthcheck e `SIGTERM`
-- [ ] `.env.example`, `.gitignore` e README curto
-- [ ] `AGENTS.md` e `TODO.md` revisados
+- [x] `package.json` com scripts `dev`, `build`, `start`, `typecheck`, `test`, `test:watch`, `db:generate`
+- [x] Configuração de TypeScript estrito, Vite, Tailwind, PostCSS e alias `@/`
+- [x] Estrutura `src/` e `server/` conforme o `AGENTS.md`
+- [x] Hono com `/api/health`, `/api/me` e `/api/config`
+- [x] Middleware de erro, request id e logs estruturados
+- [x] Drizzle + PGlite local + migração inicial
+- [x] Tabelas: `conversations`, `messages`, `dashboards`, `dashboard_snapshots`, `mcp_connections`, `mcp_clients`, `ai_runs`
+- [x] Índice único em `(dashboard_id, seq)`
+- [x] OpenAPI em `/api/openapi.json` e documentação em `/api/docs`
+- [x] Vitest configurado com banco em memória
+- [x] Dockerfile com healthcheck e `SIGTERM`
+- [x] `.env.example`, `.gitignore` e README curto
+- [x] `AGENTS.md` e `TODO.md` revisados
 
 **Aceite:** `npm run dev` abre a tela; `typecheck`, `test` e `build` passam; `/api/health` responde; migração roda sozinha no start.
+
+**Concluído.** Versões principais: Node 22+ (testado no 26), Hono 4.13, `@hono/zod-openapi` 1.6, Zod 4.6, Drizzle 0.45, PGlite 0.6. Testes: 8 passando. `npm audit --omit=dev`: 0 vulnerabilidades.
 
 ### M1 — Produto completo com dados simulados
 

@@ -1,0 +1,13 @@
+export type ApiError = { error: string; issues?: { campo: string; mensagem: string }[] };
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { "content-type": "application/json", ...init?.headers },
+  });
+  const body = (await res.json().catch(() => null)) as (T & ApiError) | null;
+  if (!res.ok) {
+    throw new Error(body?.error ?? `Não foi possível concluir o pedido (${res.status}).`);
+  }
+  return body as T;
+}
