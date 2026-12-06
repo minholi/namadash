@@ -51,6 +51,8 @@ MCP_TOKEN=...
 
 Na tela, clique no selo da fonte (por exemplo, "Dados simulados" ou "MCP") para ver as ferramentas descobertas, o que é leitura, o que alimenta dashboards e testar a conexão. A mesma informação fica em `GET /api/source`; o teste, em `POST /api/source/probe`.
 
+Para testar sem credenciais, o Open Data Portal (BetterGov.ph) expõe um MCP público em `https://data.bettergov.ph/mcp` (somente leitura, sem chave). Use `MCP_AUTH=none` e `MCP_QUERY_TOOLS=list_categories,list_publishers,search_datasets`.
+
 ## Publicar
 
 O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `/api/health` e encerramento gracioso. Defina `DATABASE_URL` para usar PostgreSQL; sem ela, o app usa um banco local temporário.
