@@ -53,6 +53,12 @@ Na tela, clique no selo da fonte (por exemplo, "Dados simulados" ou "MCP") para 
 
 Para testar sem credenciais, o Open Data Portal (BetterGov.ph) expõe um MCP público em `https://data.bettergov.ph/mcp` (somente leitura, sem chave). Use `MCP_AUTH=none` e `MCP_QUERY_TOOLS=list_categories,list_publishers,search_datasets`.
 
+## Se a API não subir (erro 500 no Vite)
+
+O Vite devolve 500 quando a API não está ouvindo. Confira `http://localhost:8787/api/health`.
+
+Se o log da API mostrar `PGlite failed to initialize properly`, o banco local em `.data/pglite` foi corrompido por um encerramento abrupto. Pare o app, mova a pasta para um backup (por exemplo, `.data/pglite.broken`) e suba de novo: o banco é recriado com as migrações. Evite encerrar o processo com `kill -9`; use Ctrl+C para o servidor fechar de forma limpa.
+
 ## Publicar
 
 O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `/api/health` e encerramento gracioso. Defina `DATABASE_URL` para usar PostgreSQL; sem ela, o app usa um banco local temporário.
