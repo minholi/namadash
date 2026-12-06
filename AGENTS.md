@@ -28,7 +28,8 @@ Não troque peças da stack sem uma decisão explícita registrada no `TODO.md`.
 | Estado de servidor no front | TanStack Query |
 | Rotas no front | React Router |
 | API | Hono 4 no Node (`@hono/node-server`) |
-| Contrato/validação | Zod + `@hono/zod-openapi` |
+| Contrato/validação | Zod 3.25 + `@hono/zod-openapi` 0.19 (o A2UI exige Zod 3) |
+| Protocolo de UI | A2UI (`@a2ui/react` + `@a2ui/web_core`) e Recharts |
 | Banco | Drizzle ORM + migrations em `drizzle/` |
 | Banco local | PGlite em `./.data/pglite` (sem instalar nada) |
 | Banco publicado | PostgreSQL via `DATABASE_URL` |
@@ -64,18 +65,17 @@ namadash/
 │   └── App.tsx
 ├── server/
 │   ├── index.ts            # Hono, estáticos, health, shutdown
+│   ├── app.ts              # middlewares, OpenAPI, erros
+│   ├── routes.ts           # rotas de conversas, chat e dashboards
 │   ├── auth.ts             # usuário local (costura para auth futura)
 │   ├── db.ts               # Drizzle + PGlite/Postgres + migrations
 │   ├── schema.ts           # tabelas
-│   ├── routes/             # rotas por domínio
-│   ├── chat/               # loop da IA, prompt, eventos
-│   ├── dashboards/         # publicação, snapshots, validação A2UI
+│   ├── chat.ts             # loop da IA, prompt, eventos
+│   ├── dashboards.ts       # publicação, snapshots, parâmetros
+│   ├── catalogo.ts         # validação dos componentes A2UI
 │   └── sources/            # contrato DataSource + perfis
 │       ├── simulated.ts
-│       └── mcp/
-│           ├── client.ts   # conexão, OAuth, descoberta
-│           ├── discovery.ts
-│           └── adapter.ts
+│       └── sql.ts
 ├── tests/
 │   ├── server/
 │   └── web/
@@ -235,6 +235,7 @@ Enquanto o scaffold não existir, esses comandos são o alvo a implementar no M0
 - **Não adicione PWA** na v1.
 - **Commits:** mensagens curtas no imperativo, em português. Um commit por mudança coerente.
 - **Dependências:** prefira as já escolhidas. Nova dependência exige justificativa no `TODO.md`.
+- **Zod:** não atualize para a versão 4 enquanto o renderizador A2UI exigir a versão 3; a combinação atual está registrada no `TODO.md`.
 - **Dúvida de escopo:** pare e pergunte em vez de inventar.
 
 ## Definição de pronto

@@ -54,6 +54,12 @@ MCP_TOKEN_KEY=...
 
 O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `/api/health` e encerramento gracioso. Defina `DATABASE_URL` para usar PostgreSQL; sem ela, o app usa um banco local temporário.
 
-## Estado
+## O que já funciona
 
-A fundação (M0) está pronta: API, banco, contratos, testes e build. O chat, as dashboards e a conexão MCP entram nos próximos marcos — veja o `TODO.md` e as regras no `AGENTS.md`.
+- Conversas com histórico e streaming de resposta.
+- Dashboards A2UI com indicadores, gráficos e tabelas.
+- Filtros, atualização manual e automática, congelar e versionamento.
+- Fonte simulada com schema `demo` (pedidos, leads e metas) e modo demonstração sem chave de IA.
+- Interface responsiva com tema claro/escuro.
+
+A conexão com servidores MCP reais e o perfil Metabase entram nos marcos M2 e M3. Veja o `TODO.md` e as regras no `AGENTS.md`.

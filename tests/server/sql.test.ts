@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { assertReadOnly, bindParams, placeholdersOf } from "../../server/sources";
+
+// O SQL que a IA escreve é conferido antes de rodar. Estas são as travas que mantêm a leitura somente leitura.
+
+describe("assertReadOnly", () => {
+  it("aceita SELECT e WITH ... SELECT", () => {
+    expect(assertReadOnly("select 1")).toBe("select 1");
+    expect(assertReadOnly("WITH t AS (select 1 as x) SELECT x FROM t")).toMatch(/^WITH/);
+  });
+
+  it("aceita um ponto e vírgula no fim e ignora comentários", () => {
+    expect(assertReadOnly("select 1;")).toBe("select 1");
+    expect(assertReadOnly("-- comentário\nselect 1 /* outro */")).toMatch(/select 1/);
+  });
+
+  it.each([
+    "insert into demo.pedidos values (1)",
+    "update demo.pedidos set valor = 0",
+    "delete from demo.pedidos",
+    "drop table demo.pedidos",
+    "truncate demo.pedidos",
+  ])("recusa comandos que alteram dados: %s", (sql) => {
+    expect(() => assertReadOnly(sql)).toThrow();
+  });
+
+  it("recusa duas consultas de uma vez", () => {
+    expect(() => assertReadOnly("select 1; drop table demo.pedidos")).toThrow(/uma consulta por vez/);
+  });
+
+  it("recusa palavras proibidas escondidas dentro de um SELECT", () => {
+    expect(() => assertReadOnly("with x as (delete from demo.pedidos returning *) select * from x")).toThrow(/delete/);
+    expect(() => assertReadOnly("select pg_sleep(10)")).toThrow(/pg_sleep/);
+  });
+
+  it("não se confunde com palavras proibidas dentro de textos entre aspas", () => {
+    expect(() => assertReadOnly("select * from demo.pedidos where status = 'update'")).not.toThrow();
+  });
+
+  it("recusa consulta vazia", () => {
+    expect(() => assertReadOnly("   -- nada  ")).toThrow(/vazia/);
+  });
+});
+
+describe("bindParams", () => {
+  it("troca {{nome}} por $1, $2 e reaproveita o número quando o mesmo parâmetro se repete", () => {
+    const r = bindParams("select {{a}}, {{ b }}, {{a}}", { a: 1, b: "x" });
+    expect(r.text).toBe("select $1, $2, $1");
+    expect(r.values).toEqual([1, "x"]);
+  });
+
+  it("avisa quando falta um parâmetro", () => {
+    expect(() => bindParams("select {{faltando}}", {})).toThrow(/faltando/);
+  });
+});
+
+describe("placeholdersOf", () => {
+  it("lista cada parâmetro uma vez só", () => {
+    expect(placeholdersOf("where a = {{inicio}} and b = {{ canal }} or c = {{inicio}}")).toEqual(["inicio", "canal"]);
+  });
+});

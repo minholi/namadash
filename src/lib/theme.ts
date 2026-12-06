@@ -1,18 +1,31 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark";
 
-function currentTheme(): Theme {
+const KEY = "namadash:theme";
+const listeners = new Set<() => void>();
+
+function current(): Theme {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
 }
 
-export function useTheme() {
-  const [theme, setThemeState] = useState<Theme>(currentTheme);
+export function setTheme(theme: Theme) {
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  try {
+    localStorage.setItem(KEY, theme);
+  } catch {
+    // modo privado: a escolha simplesmente não fica guardada
+  }
+  listeners.forEach((l) => l());
+}
 
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    localStorage.setItem("namadash:theme", theme);
-  }, [theme]);
-
-  return [theme, setThemeState] as const;
+export function useTheme(): Theme {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    current,
+    () => "light",
+  );
 }

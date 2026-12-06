@@ -15,3 +15,81 @@ export type AppConfig = {
     connected: boolean;
   };
 };
+
+export type ConversationSummary = {
+  id: string;
+  title: string;
+  ownerId: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ChatMessage = {
+  id: string;
+  role: "user" | "assistant" | string;
+  content: string;
+  authorId: string | null;
+  createdAt?: string;
+};
+
+export type DashboardRef = {
+  id: string;
+  title: string;
+  messageId: string | null;
+  sourceName: string;
+  createdAt: string;
+};
+
+export type Conversation = {
+  id: string;
+  title: string;
+  ownerId: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
+  dashboards: DashboardRef[];
+};
+
+export type ParamDef = {
+  name: string;
+  label: string;
+  type: "text" | "number" | "date" | "select";
+  default?: string | number | null;
+  options?: string[];
+};
+
+export type SnapshotMeta = {
+  id: string;
+  seq: number;
+  label: string | null;
+  params: Record<string, unknown>;
+  pinned: boolean;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type Snapshot = {
+  id: string | null;
+  seq: number | null;
+  label: string | null;
+  params: Record<string, unknown>;
+  data: Record<string, unknown[]>;
+  errors: Record<string, string> | null;
+  pinned: boolean;
+  createdBy: string;
+  createdAt: string;
+};
+
+export type DashboardData = {
+  id: string;
+  conversationId: string;
+  title: string;
+  components: unknown[];
+  paramDefs: ParamDef[];
+  queries: { id: string; title: string }[];
+  sourceName: string;
+  simulated: boolean;
+  refreshMinutes: number | null;
+  snapshot: Snapshot;
+  snapshots: SnapshotMeta[];
+};

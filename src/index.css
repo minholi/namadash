@@ -51,6 +51,85 @@
   }
 }
 
+/* Cores que o renderizador A2UI lê. Precisam existir na página. */
+:root {
+  --a2ui-color-background: #f5f6fa;
+  --a2ui-color-on-background: #12162a;
+  --a2ui-color-surface: #ffffff;
+  --a2ui-color-on-surface: #12162a;
+  --a2ui-color-primary: #4f46e5;
+  --a2ui-color-on-primary: #ffffff;
+  --a2ui-color-secondary: #0f766e;
+  --a2ui-color-on-secondary: #ffffff;
+  --a2ui-color-border: #d9dce6;
+  --a2ui-color-input: #ffffff;
+  --a2ui-color-on-input: #12162a;
+  --a2ui-text-color-text: #12162a;
+  --a2ui-text-caption-color: #5b6478;
+  --a2ui-font-family-title: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.dark {
+  --a2ui-color-background: #0b0e17;
+  --a2ui-color-on-background: #e8ebf2;
+  --a2ui-color-surface: #141a26;
+  --a2ui-color-on-surface: #e8ebf2;
+  --a2ui-color-primary: #818cf8;
+  --a2ui-color-on-primary: #0b0e17;
+  --a2ui-color-secondary: #2dd4bf;
+  --a2ui-color-on-secondary: #0b0e17;
+  --a2ui-color-border: #2a3242;
+  --a2ui-color-input: #141a26;
+  --a2ui-color-on-input: #e8ebf2;
+  --a2ui-text-color-text: #e8ebf2;
+  --a2ui-text-caption-color: #a5adbd;
+}
+
+a2ui-basic-row {
+  flex-wrap: wrap;
+}
+
+@layer components {
+  .dash-card {
+    @apply rounded-xl border border-border/70 bg-card;
+    box-shadow: 0 1px 2px rgb(18 22 42 / 0.04), 0 1px 3px rgb(18 22 42 / 0.06);
+    transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  }
+  .dash-card:hover {
+    box-shadow: 0 2px 4px rgb(18 22 42 / 0.05), 0 8px 20px rgb(18 22 42 / 0.08);
+  }
+  .dark .dash-card {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  }
+  .dark .dash-card:hover {
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+    @apply border-border;
+  }
+}
+
+.dashboard-canvas {
+  --a2ui-grid-base: 1rem;
+  --a2ui-row-gap: 1rem;
+  --a2ui-column-gap: 1rem;
+  --a2ui-border-radius: 0.75rem;
+  --a2ui-card-border-radius: 0.75rem;
+  --a2ui-card-border: 1px solid hsl(var(--border) / 0.7);
+  --a2ui-card-background: hsl(var(--card));
+  --a2ui-card-box-shadow: 0 1px 2px rgb(18 22 42 / 0.04), 0 1px 3px rgb(18 22 42 / 0.06);
+  --a2ui-card-padding: 1rem;
+  --a2ui-tabs-border: 1px solid hsl(var(--border));
+  --a2ui-tabs-header-color: hsl(var(--muted-foreground));
+  --a2ui-tabs-header-color-active: hsl(var(--primary));
+  --a2ui-tabs-content-padding: 1rem 0 0;
+  --a2ui-divider-border: 1px solid hsl(var(--border) / 0.7);
+  --a2ui-line-height-body: 1.55;
+  --a2ui-line-height-headings: 1.25;
+}
+
+.dashboard-canvas a2ui-basic-row {
+  gap: 1rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

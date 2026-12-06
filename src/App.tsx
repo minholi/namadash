@@ -1,50 +1,294 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, BarChart3, CircleAlert, Database, Moon, Server, Sparkles, Sun, Wifi, WifiOff } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BarChart3, Maximize2, Menu, MessageSquare, Minimize2, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
+import type { SurfaceAction } from "@/a2ui/Surface";
+import { ChatPane } from "@/components/ChatPane";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { ConversationList } from "@/components/ConversationList";
+import { DashboardPanel } from "@/components/DashboardPanel";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { api } from "@/lib/api";
-import { useTheme } from "@/lib/theme";
-import type { AppConfig, Me } from "@/lib/types";
+import { streamChat } from "@/lib/chatStream";
+import { setTheme, useTheme } from "@/lib/theme";
+import type { AppConfig, ChatMessage, Conversation, ConversationSummary, Me } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-function StatusDot({ ok }: { ok: boolean | null }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex size-2 rounded-full",
-        ok === null ? "bg-muted-foreground/40" : ok ? "bg-secondary" : "bg-primary",
-      )}
-    />
-  );
-}
-
 export default function App() {
-  const [theme, setTheme] = useTheme();
-  const configQuery = useQuery({ queryKey: ["config"], queryFn: () => api<AppConfig>("/api/config"), retry: false });
-  const meQuery = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/me"), retry: false });
+  const { id: routeId } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const activeId = routeId ?? null;
 
+  const meQuery = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/me"), retry: false });
+  const configQuery = useQuery({ queryKey: ["config"], queryFn: () => api<AppConfig>("/api/config"), retry: false });
+  const listQuery = useQuery({ queryKey: ["conversations"], queryFn: () => api<ConversationSummary[]>("/api/conversations") });
+  const me = meQuery.data;
   const config = configQuery.data;
-  const error = configQuery.error ?? meQuery.error;
-  const sourceOk = config ? config.source.kind === "simulated" || config.source.connected : null;
+  const items = listQuery.data ?? [];
+
+  const [conv, setConv] = useState<Conversation | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [dashboardId, setDashboardId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [listOpen, setListOpen] = useState(() => localStorage.getItem("namadash:lista") !== "fechada");
+  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem("namadash:chat") !== "fechado");
+  const [tab, setTab] = useState<"chat" | "dashboard">("chat");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirm, confirmDialog] = useConfirm();
+  const theme = useTheme();
+
+  useEffect(() => {
+    localStorage.setItem("namadash:lista", listOpen ? "aberta" : "fechada");
+    localStorage.setItem("namadash:chat", chatOpen ? "aberto" : "fechado");
+  }, [listOpen, chatOpen]);
+
+  const activeRef = useRef(activeId);
+  activeRef.current = activeId;
+
+  const loadConversation = useCallback(async (id: string, keepDashboard = false) => {
+    try {
+      const c = await api<Conversation>(`/api/conversations/${id}`);
+      if (activeRef.current !== id) return;
+      setConv(c);
+      setMessages(c.messages);
+      setDashboardId((cur) => (keepDashboard && cur ? cur : (c.dashboards[0]?.id ?? null)));
+    } catch (e) {
+      if (activeRef.current === id) {
+        setConv(null);
+        setNotice((e as Error).message);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    setConv(null);
+    setMessages([]);
+    setDashboardId(null);
+    setTab("chat");
+    if (activeId) void loadConversation(activeId);
+  }, [activeId, loadConversation]);
+
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get("fonte");
+    if (!result) return;
+    setNotice(result === "conectada" ? "Fonte conectada." : "Não foi possível conectar a fonte.");
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  const refreshList = useCallback(() => queryClient.invalidateQueries({ queryKey: ["conversations"] }), [queryClient]);
+
+  const open = (id: string) => {
+    navigate(`/c/${id}`);
+    setMenu(false);
+  };
+
+  async function newConversation() {
+    const { id } = await api<{ id: string }>("/api/conversations", { method: "POST" });
+    await refreshList();
+    open(id);
+  }
+
+  async function removeConversation() {
+    if (!conv) return;
+    const ok = await confirm({
+      title: "Apagar esta conversa?",
+      message: (
+        <>
+          <strong className="font-medium text-foreground">{conv.title}</strong>, com todas as mensagens e dashboards, será apagada. Isso não pode ser
+          desfeito.
+        </>
+      ),
+      confirmLabel: "Apagar conversa",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/conversations/${conv.id}`, { method: "DELETE" });
+      navigate("/");
+      await refreshList();
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  }
+
+  async function removeMessage(message: ChatMessage) {
+    if (!conv) return;
+    const linked = conv.dashboards.filter((d) => d.messageId === message.id);
+    const ok = await confirm({
+      title: message.role === "user" ? "Apagar esta mensagem?" : "Apagar esta resposta?",
+      message: (
+        <>
+          Ela sai da conversa e a IA deixa de levá-la em conta nas próximas respostas.
+          {linked.length > 0 && (
+            <>
+              {" "}
+              {linked.length === 1 ? "A dashboard " : "As dashboards "}
+              <strong className="font-medium text-foreground">{linked.map((d) => d.title).join(", ")}</strong>
+              {linked.length === 1 ? ", criada nesta resposta, também será apagada" : ", criadas nesta resposta, também serão apagadas"}, com todas as
+              versões.
+            </>
+          )}{" "}
+          Isso não pode ser desfeito.
+        </>
+      ),
+      confirmLabel: "Apagar",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const r = await api<{ deletedDashboards: string[] }>(`/api/conversations/${conv.id}/messages/${message.id}`, { method: "DELETE" });
+      if (dashboardId && r.deletedDashboards.includes(dashboardId)) setDashboardId(null);
+      await loadConversation(conv.id, true);
+      await refreshList();
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  }
+
+  async function dashboardDeleted() {
+    if (!conv) return;
+    setDashboardId(null);
+    await loadConversation(conv.id, true);
+    await refreshList();
+  }
+
+  const send = useCallback(
+    async (text: string) => {
+      const id = activeRef.current;
+      if (!id || !me) return;
+      const stamp = Date.now();
+      setMessages((m) => [...m, { id: `u${stamp}`, role: "user", content: text, authorId: me.id }, { id: `a${stamp}`, role: "assistant", content: "", authorId: null }]);
+      setBusy(true);
+      setStatus("Pensando…");
+      try {
+        await streamChat(id, text, (e) => {
+          if (activeRef.current !== id) return;
+          if (e.type === "text") {
+            setStatus(null);
+            setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content + e.delta } : x)));
+          } else if (e.type === "status") setStatus(e.text);
+          else if (e.type === "dashboard") {
+            setDashboardId(e.id);
+            setReloadKey((k) => k + 1);
+            setTab("dashboard");
+          } else if (e.type === "error") {
+            setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content || e.message } : x)));
+          }
+        });
+      } catch (err) {
+        setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: (err as Error).message } : x)));
+      } finally {
+        setBusy(false);
+        setStatus(null);
+        if (activeRef.current === id) await loadConversation(id, true);
+        await refreshList();
+      }
+    },
+    [me, loadConversation, refreshList],
+  );
+
+  const onDashboardAction = useCallback(
+    (a: SurfaceAction) => {
+      const ask = typeof a.context.pedido === "string" ? a.context.pedido : `${a.name} ${JSON.stringify(a.context)}`;
+      setTab("chat");
+      setChatOpen(true);
+      void send(`[Ação na dashboard] ${ask}`);
+    },
+    [send],
+  );
+
+  if (meQuery.error || configQuery.error) {
+    return (
+      <main className="mx-auto max-w-xl p-8">
+        <p className="text-primary">{(meQuery.error ?? configQuery.error)?.message}</p>
+      </main>
+    );
+  }
+  if (!me) return <p className="p-8 text-muted-foreground">Carregando…</p>;
+
+  const controls = conv && (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="hidden lg:inline-flex"
+        onClick={() => setChatOpen((v) => !v)}
+        title={chatOpen ? "Recolher o chat e dar mais espaço à dashboard" : "Mostrar o chat"}
+      >
+        <MessageSquare />
+        {chatOpen ? "Recolher chat" : "Mostrar chat"}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="hidden lg:inline-flex"
+        onClick={() => {
+          const focus = listOpen || chatOpen;
+          setListOpen(!focus);
+          setChatOpen(!focus);
+        }}
+        title="Esconde a lista e o chat de uma vez (ou mostra os dois de volta)"
+      >
+        {listOpen || chatOpen ? <Maximize2 /> : <Minimize2 />}
+        {listOpen || chatOpen ? "Só a dashboard" : "Mostrar tudo"}
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        className="hover:text-primary"
+        onClick={removeConversation}
+        title="Apagar conversa"
+        aria-label="Apagar conversa"
+      >
+        <Trash2 />
+      </Button>
+    </>
+  );
 
   return (
-    <div className="flex min-h-full flex-col">
-      <header className="flex h-14 items-center gap-3 border-b border-border bg-card/80 px-4 backdrop-blur sm:px-6">
-        <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-          <BarChart3 className="size-4" />
-        </span>
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h1 className="text-base font-semibold tracking-tight">namadash</h1>
-          <span className="hidden text-xs text-muted-foreground sm:inline">converse com os dados</span>
-        </div>
-
-        <div className="ml-auto flex items-center gap-2">
-          {config && (
-            <span className="hidden items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground sm:inline-flex">
-              <StatusDot ok={sourceOk} />
-              {config.source.kind === "simulated" ? "Dados simulados" : "MCP"}
-            </span>
-          )}
+    <div className="flex h-dvh flex-col">
+      <header className="flex h-14 items-center gap-2 border-b border-border bg-card px-3 sm:gap-3">
+        <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMenu((v) => !v)} aria-label="Conversas">
+          <Menu />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden lg:inline-flex"
+          onClick={() => setListOpen((v) => !v)}
+          aria-label={listOpen ? "Recolher a lista de conversas" : "Mostrar a lista de conversas"}
+          title={listOpen ? "Recolher a lista de conversas" : "Mostrar a lista de conversas"}
+        >
+          <PanelLeft />
+        </Button>
+        <h1 className="flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
+            <BarChart3 className="size-4" />
+          </span>
+          namadash
+        </h1>
+        {config && (
+          <span className="hidden rounded-full bg-secondary/15 px-2 py-0.5 text-xs font-medium text-secondary sm:inline">
+            {config.source.kind === "simulated" ? "Dados simulados" : "MCP"}
+          </span>
+        )}
+        {config?.demo && (
+          <span className="hidden rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary sm:inline">
+            IA em modo demonstração
+          </span>
+        )}
+        {conv && (
+          <h2 className="ml-2 hidden min-w-0 flex-1 truncate border-l border-border pl-4 text-sm font-semibold lg:block" title={conv.title}>
+            {conv.title}
+          </h2>
+        )}
+        {conv && <div className="hidden shrink-0 items-center gap-2 lg:flex">{controls}</div>}
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          <span className="hidden truncate text-xs text-muted-foreground xl:inline">{me.name}</span>
           <Button
             variant="ghost"
             size="icon"
@@ -57,116 +301,114 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-8 px-4 py-10 sm:px-6 sm:py-16">
-        <section className="space-y-5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-            <Sparkles className="size-3.5" />
-            Análise conversacional
-          </span>
-          <h2 className="max-w-3xl text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
-            Converse com os dados.
-            <span className="block text-muted-foreground">A dashboard aparece ao lado.</span>
-          </h2>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Pergunte em português. A IA consulta a fonte de dados por MCP, monta os gráficos e indicadores e deixa você
-            atualizar, congelar ou versionar o resultado.
-          </p>
-        </section>
+      {notice && (
+        <div className="flex items-center justify-between gap-2 bg-secondary/15 px-3 py-1.5 text-sm" role="status">
+          <span>{notice}</span>
+          <button className="text-muted-foreground hover:underline" onClick={() => setNotice(null)}>
+            Fechar
+          </button>
+        </div>
+      )}
 
-        <section>
-          <div className="flex items-end gap-2 rounded-2xl border border-border bg-card p-2 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
-            <input
-              className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground"
-              placeholder="Pergunte qualquer coisa sobre os dados…"
-              aria-label="Mensagem"
-              disabled
-            />
-            <Button size="icon" disabled title="Disponível quando o chat entrar no ar" aria-label="Enviar">
-              <ArrowUp />
-            </Button>
-          </div>
-          <p className="mt-2 px-2 text-xs text-muted-foreground">
-            O chat e as dashboards entram no próximo marco. A fundação já está pronta.
-          </p>
-        </section>
-
-        {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm text-primary" role="alert">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" />
-            <span>{(error as Error).message}</span>
-          </div>
+      <div className="relative flex min-h-0 flex-1">
+        {menu && (
+          <button
+            type="button"
+            className="absolute inset-0 z-20 bg-foreground/30 backdrop-blur-[1px] lg:hidden"
+            onClick={() => setMenu(false)}
+            aria-label="Fechar a lista de conversas"
+          />
         )}
+        <aside
+          className={cn(
+            "z-30 w-64 shrink-0 border-r border-border p-3",
+            "bg-card lg:bg-card/50",
+            "max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:w-72 max-lg:max-w-[85vw] max-lg:shadow-2xl",
+            menu ? "max-lg:block" : "max-lg:hidden",
+            !listOpen && "lg:hidden",
+          )}
+        >
+          <ConversationList items={items} activeId={activeId} onOpen={open} onNew={newConversation} />
+        </aside>
 
-        <section className="grid gap-3 sm:grid-cols-3">
-          <Card>
-            <CardContent className="flex items-start gap-3 p-4">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary/10 text-secondary">
-                <Server className="size-4" />
+        <main className="flex min-w-0 flex-1 flex-col">
+          {!activeId ? (
+            <div className="m-auto max-w-md space-y-4 p-6 text-center">
+              <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <BarChart3 className="size-6" />
               </span>
-              <div className="min-w-0 space-y-1">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Fonte de dados</p>
-                <p className="truncate text-sm font-semibold">
-                  {config ? (config.source.kind === "simulated" ? "Simulada" : config.source.profile) : "…"}
-                </p>
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  {config ? (
-                    config.source.kind === "simulated" ? (
-                      <>
-                        <Wifi className="size-3" /> pronta para usar
-                      </>
-                    ) : config.source.connected ? (
-                      <>
-                        <Wifi className="size-3" /> conectada
-                      </>
-                    ) : (
-                      <>
-                        <WifiOff className="size-3" /> sem conexão
-                      </>
-                    )
-                  ) : (
-                    "verificando…"
+              <h2 className="text-xl font-semibold tracking-tight">Converse com os dados</h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Peça uma análise e a IA monta uma dashboard. Deixe os números se atualizando sozinhos ou congele um momento.
+              </p>
+              <Button onClick={newConversation}>Começar uma conversa</Button>
+            </div>
+          ) : !conv ? (
+            <p className="p-6 text-sm text-muted-foreground">{notice ?? "Carregando conversa…"}</p>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 border-b border-border bg-card px-3 py-2 lg:hidden">
+                <h2 className="mr-auto truncate text-sm font-semibold">{conv.title}</h2>
+                {controls}
+              </div>
+              <div className="border-b border-border bg-card px-3 py-2 lg:hidden">
+                <div className="flex gap-1 rounded-lg bg-muted p-1" role="tablist">
+                  {(["chat", "dashboard"] as const).map((t) => (
+                    <button
+                      key={t}
+                      role="tab"
+                      aria-selected={tab === t}
+                      onClick={() => setTab(t)}
+                      className={cn(
+                        "flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors",
+                        tab === t ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {t === "chat" ? <MessageSquare className="size-4" /> : <BarChart3 className="size-4" />}
+                      {t === "chat" ? "Conversa" : "Dashboard"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex min-h-0 flex-1">
+                <section
+                  className={cn(
+                    "min-w-0 border-border",
+                    chatOpen ? "lg:block lg:w-[24rem] lg:shrink-0 lg:border-r lg:bg-card/40" : "lg:hidden",
+                    tab === "chat" ? "block w-full" : "hidden",
                   )}
-                </p>
+                >
+                  <ChatPane
+                    messages={messages}
+                    dashboards={conv.dashboards}
+                    activeDashboardId={dashboardId}
+                    busy={busy}
+                    status={status}
+                    canWrite
+                    onSend={send}
+                    onDeleteMessage={removeMessage}
+                    onOpenDashboard={(id) => {
+                      setDashboardId(id);
+                      setTab("dashboard");
+                    }}
+                  />
+                </section>
+                <section className={cn("min-w-0 flex-1 lg:block", tab === "dashboard" ? "block" : "hidden")}>
+                  {dashboardId ? (
+                    <DashboardPanel dashboardId={dashboardId} reloadKey={reloadKey} onAction={onDashboardAction} onDeleted={dashboardDeleted} />
+                  ) : (
+                    <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+                      <BarChart3 className="size-8 text-muted-foreground/50" />
+                      <p className="text-sm text-muted-foreground">A dashboard aparece aqui quando a IA montar uma.</p>
+                    </div>
+                  )}
+                </section>
               </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="flex items-start gap-3 p-4">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Sparkles className="size-4" />
-              </span>
-              <div className="min-w-0 space-y-1">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Inteligência artificial</p>
-                <p className="truncate text-sm font-semibold">{config ? (config.demo ? "Modo demonstração" : "Configurada") : "…"}</p>
-                <p className="text-xs text-muted-foreground">
-                  {config ? (config.demo ? "sem chave da OpenAI" : "respostas com streaming") : "verificando…"}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="flex items-start gap-3 p-4">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-                <Database className="size-4" />
-              </span>
-              <div className="min-w-0 space-y-1">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Banco</p>
-                <p className="truncate text-sm font-semibold">
-                  {config ? (config.database === "postgres" ? "PostgreSQL" : "PGlite") : "…"}
-                </p>
-                <p className="text-xs text-muted-foreground">{config?.database === "postgres" ? "servidor externo" : "local, sem instalar nada"}</p>
-              </div>
-            </CardContent>
-          </Card>
-        </section>
-      </main>
-
-      <footer className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-6">
-        <span>namadash{config ? ` v${config.version}` : ""}</span>
-        <span className="truncate">{meQuery.data ? `usando como ${meQuery.data.name}` : ""}</span>
-      </footer>
+            </>
+          )}
+        </main>
+      </div>
+      {confirmDialog}
     </div>
   );
 }

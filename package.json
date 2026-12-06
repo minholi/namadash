@@ -13,9 +13,11 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@a2ui/react": "0.17.0",
+    "@a2ui/web_core": "0.17.0",
     "@electric-sql/pglite": "0.6.1",
     "@hono/node-server": "2.1.11",
-    "@hono/zod-openapi": "1.6.4",
+    "@hono/zod-openapi": "0.19.10",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@scalar/hono-api-reference": "0.12.30",
     "@tanstack/react-query": "5.108.5",
@@ -30,9 +32,10 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-router-dom": "7.18.7",
+    "recharts": "3.11.3",
     "tailwind-merge": "2.6.0",
     "tsx": "4.20.6",
-    "zod": "4.6.7"
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@types/node": "22.10.0",

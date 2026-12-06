@@ -75,28 +75,32 @@ Objetivo: projeto roda, testa e builda vazio, com contrato e banco prontos.
 
 **Aceite:** `npm run dev` abre a tela; `typecheck`, `test` e `build` passam; `/api/health` responde; migração roda sozinha no start.
 
-**Concluído.** Versões principais: Node 22+ (testado no 26), Hono 4.13, `@hono/zod-openapi` 1.6, Zod 4.6, Drizzle 0.45, PGlite 0.6. Testes: 8 passando. `npm audit --omit=dev`: 0 vulnerabilidades.
+**Concluído.** Versões principais: Node 22+ (testado no 26), Hono 4.13, `@hono/zod-openapi` 0.19, Zod 3.25 (exigido pelos pacotes A2UI), Drizzle 0.45, PGlite 0.6. Testes: 8 passando. A auditoria de dependências ganhou uma ressalva no M1 (ver nota abaixo).
 
 ### M1 — Produto completo com dados simulados
 
 Objetivo: provar o produto de ponta a ponta sem depender de MCP nem de IA real.
 
-- [ ] `DataSource` `simulated` com schema `demo` e seed determinístico
-- [ ] CRUD de conversas e mensagens
-- [ ] Chat com SSE e eventos `text`, `status`, `dashboard`, `error`, `done`
-- [ ] Modo demonstração sem `OPENAI_API_KEY` (dashboard de exemplo)
-- [ ] Prompt do sistema com descrição da fonte e tabelas
-- [ ] Ferramentas do modelo: descrever dados, executar consulta, publicar dashboard
-- [ ] Validação de `publish_dashboard` (Zod, A2UI, placeholders, somente leitura)
-- [ ] Snapshot inicial ao publicar
-- [ ] Listagem, abertura e exclusão de dashboard
-- [ ] Atualização manual e automática no cliente
-- [ ] Congelar, salvar nova versão, renomear e excluir versão
-- [ ] Tela responsiva: lista de conversas, chat e dashboard
-- [ ] Tema claro/escuro
-- [ ] Testes de rotas, parâmetros, SQL somente leitura, componentes e snapshots
+- [x] `DataSource` `simulated` com schema `demo` e seed determinístico
+- [x] CRUD de conversas e mensagens
+- [x] Chat com SSE e eventos `text`, `status`, `dashboard`, `error`, `done`
+- [x] Modo demonstração sem `OPENAI_API_KEY` (dashboard de exemplo)
+- [x] Prompt do sistema com descrição da fonte e tabelas
+- [x] Ferramentas do modelo: descrever dados, executar consulta, publicar dashboard
+- [x] Validação de `publish_dashboard` (Zod, A2UI, placeholders, somente leitura)
+- [x] Snapshot inicial ao publicar
+- [x] Listagem, abertura e exclusão de dashboard
+- [x] Atualização manual e automática no cliente
+- [x] Congelar, salvar nova versão, renomear e excluir versão
+- [x] Tela responsiva: lista de conversas, chat e dashboard
+- [x] Tema claro/escuro
+- [x] Testes de rotas, parâmetros, SQL somente leitura, componentes e snapshots
 
 **Aceite:** é possível conversar, gerar uma dashboard de exemplo, filtrar, atualizar, congelar, versionar e apagar — tudo com dados simulados e sem chamar IA externa.
+
+**Concluído.** 92 testes passando. Fluxo de demonstração verificado por HTTP e por captura de tela do app (dashboard com indicadores, linha, pizza, tabela e botão de aprofundamento).
+
+**Ressalva de auditoria:** o `npm audit --omit=dev` reporta vulnerabilidades altas no Zod 3 transitivo dos pacotes `@a2ui/*` e de `@hono/zod-openapi` 0.19. Não há versão 3.x corrigida; a correção exige Zod 4, que os pacotes A2UI ainda não aceitam. Risco aceito na v1 (single-user, sem exposição pública e com validação limitada a 200 componentes). Revisitar quando o A2UI suportar Zod 4 ou quando a autenticação entrar. Alternativa futura: trocar o renderizador A2UI por um catálogo próprio com Zod 4.
 
 ### M2 — MCP genérico
 
