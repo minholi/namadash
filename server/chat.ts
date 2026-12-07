@@ -10,7 +10,7 @@ import { conversations, dashboards, messages } from "./schema";
 
 // Chave e modelo vêm do ambiente. Sem chave, o app roda em modo demonstração.
 const MODEL = process.env.OPENAI_MODEL ?? "gpt-6-luna";
-const MAX_STEPS = 8;
+const MAX_STEPS = 20;
 
 export type ChatEvent =
   | { type: "text"; delta: string }
@@ -200,7 +200,8 @@ async function systemPrompt(conversationId: string, source: DataSource, prepared
   const mcp = source.kind === "mcp";
   const discovery = mcp
     ? `1. Use as ferramentas mcp_* para descobrir o schema e consultar os dados. Comece pelas ferramentas de busca, navegação ou schema; confira os números antes de publicar.
-2. Para publicar, use publish_dashboard com queries no formato {id, title, tool, args}. "tool" precisa ser uma das ferramentas que alimentam dashboards: ${prepared.queryTools.join(", ") || "(nenhuma detectada; peça ajuda ao administrador)"}. Em args, use {"$param":"nome"} no lugar de um valor de filtro — nunca concatene valores em texto.`
+2. Para publicar, use publish_dashboard com queries no formato {id, title, tool, args}. "tool" precisa ser uma das ferramentas que alimentam dashboards: ${prepared.queryTools.join(", ") || "(nenhuma detectada; peça ajuda ao administrador)"}. Em args, use {"$param":"nome"} no lugar de um valor de filtro — nunca concatene valores em texto.
+2b. Seja econômico nas chamadas: procure pelo nome que a pessoa citou (ex.: UNIPAR) em vez de listar todos os bancos; use browse_data só no database que interessar e faça no máximo ~8 chamadas de ferramenta antes de publicar. Se faltar dado, explique o que falta e peça para a pessoa especificar em vez de continuar explorando.`
     : `1. Chame describe_data antes de escrever SQL. Use run_query para espiar os dados e conferir que os números fazem sentido.
 2. Publique com publish_dashboard usando queries {id, title, sql}. Se voltar erro, corrija e publique de novo.`;
 
@@ -346,6 +347,9 @@ export async function chatTurn(conversationId: string, userId: string, userText:
           input.push({ type: "function_call_output", call_id: call.call_id, output: result.content });
         }
         if (reply && !reply.endsWith("\n")) say("\n\n");
+      }
+      if (!reply.trim() && !aborted()) {
+        say("Não consegui concluir a análise dentro do limite de passos. Tente especificar melhor o database/tabela ou o período — por exemplo, “UNIPAR - CRM, tabela de inscrições, esta semana”.");
       }
     }
   } catch (e) {
