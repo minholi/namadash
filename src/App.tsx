@@ -338,7 +338,9 @@ export default function App() {
           title="Gerenciar as fontes de dados e ver as ferramentas descobertas"
         >
           <Database className="size-3" />
-          <span className="max-w-32 truncate">{conv?.source.name ?? config?.source.profile ?? "Fontes"}</span>
+          <span className="max-w-32 truncate">
+            {conv?.source.name ?? enabledSources.find((s) => s.id === sourceId)?.name ?? config?.source.profile ?? "Fontes"}
+          </span>
         </Link>
         {config?.demo && (
           <span className="hidden rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary sm:inline">
