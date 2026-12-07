@@ -11,7 +11,7 @@ import {
   type ToolInfo,
   type ToolResult,
 } from "./sql";
-import { createOAuthTransport, disconnectOAuth, finishOAuth, oauthIsConnected, startOAuth } from "./oauth";
+import { LEGACY_OAUTH_REDIRECT_URL, createOAuthTransport, disconnectOAuth, finishOAuth, oauthIsConnected, startOAuth } from "./oauth";
 
 export type McpSourceConfig = {
   url: string;
@@ -24,6 +24,10 @@ export type McpSourceConfig = {
   queryTools?: string[];
   /** Nome mostrado na tela; por padrão "mcp". */
   name?: string;
+  /** ID da fonte no banco. */
+  sourceId?: string;
+  /** URL de retorno do OAuth desta fonte. */
+  redirectUrl?: string;
   /** Escopos OAuth pedidos ao provedor. */
   scope?: string;
   /** Usado nos testes para entregar um cliente já conectado. */
@@ -182,7 +186,7 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
       if (config.auth === "bearer" && !config.token) {
         throw new NotConnectedError("MCP_AUTH=bearer exige MCP_TOKEN.");
       }
-      const oauth = config.auth === "oauth" ? createOAuthTransport(config.url, config.scope) : null;
+      const oauth = config.auth === "oauth" ? createOAuthTransport(config.url, config.redirectUrl ?? LEGACY_OAUTH_REDIRECT_URL, config.scope) : null;
       const transport =
         oauth?.transport ??
         new StreamableHTTPClientTransport(new URL(config.url), {
@@ -237,6 +241,7 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
 
   const source: DataSource = {
     name: config.name ?? "mcp",
+    sourceId: config.sourceId,
     kind: "mcp",
     auth: config.auth,
     scopes: config.scope ? config.scope.split(/\s+/).filter(Boolean) : undefined,
@@ -246,8 +251,8 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
     oauth:
       config.auth === "oauth"
         ? {
-            start: () => startOAuth(config.url, config.scope),
-            finish: (code, state) => finishOAuth(config.url, code, state, config.scope),
+            start: () => startOAuth(config.url, config.redirectUrl ?? LEGACY_OAUTH_REDIRECT_URL, config.scope),
+            finish: (code, state) => finishOAuth(config.url, config.redirectUrl ?? LEGACY_OAUTH_REDIRECT_URL, code, state, config.scope),
             disconnect: async () => {
               await source.close?.();
               await disconnectOAuth(config.url);

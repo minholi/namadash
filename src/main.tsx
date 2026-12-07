@@ -7,6 +7,8 @@ import "@fontsource/poppins/latin-500.css";
 import "@fontsource/poppins/latin-600.css";
 import "@fontsource/poppins/latin-700.css";
 import App from "./App";
+import { DictionariesPage } from "./components/DictionariesPage";
+import { SourcesPage } from "./components/SourcesPage";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -20,6 +22,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/" element={<App />} />
           <Route path="/c/:id" element={<App />} />
+          <Route path="/fontes" element={<SourcesPage />} />
+          <Route path="/fontes/:id/dicionarios" element={<DictionariesPage />} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

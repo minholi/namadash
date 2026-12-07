@@ -2,7 +2,7 @@
 
 Converse com os dados: a IA consulta uma fonte via **MCP** e monta dashboards ao lado do chat. As dashboards podem ser atualizadas, congeladas e versionadas.
 
-A fonte é plugável: qualquer servidor MCP de dados somente leitura pode ser conectado por configuração. Sem MCP, o app roda com **dados simulados**.
+As fontes são plugáveis: qualquer servidor MCP de dados somente leitura pode ser cadastrado na tela **Fontes**. Cada conversa usa uma fonte, e cada dashboard guarda a fonte de onde vieram os números. Sem MCP, o app roda com **dados simulados**.
 
 ## Rodar no computador
 
@@ -33,27 +33,34 @@ Antes de publicar, rode `npm run typecheck`, `npm test` e `npm run build`.
 
 Copie `.env.example` para `.env` e preencha o que precisar. Sem `OPENAI_API_KEY`, o app roda em modo demonstração. O `.env` é ignorado pelo git.
 
-Para usar uma fonte MCP:
+**As fontes de dados são cadastradas na tela `/fontes`.** O `.env` só é usado **uma vez**, na primeira subida, para semear a fonte que já existia (por exemplo, a Metabase). Depois disso, adicionar, editar, conectar, desativar e excluir é tudo pela interface — não é preciso editar o `.env`.
+
+Variáveis que continuam sendo de servidor:
 
 ```dotenv
-DATA_SOURCE=mcp
-MCP_PROFILE=auto
-MCP_URL=https://exemplo.com/mcp
-MCP_AUTH=bearer
-MCP_TOKEN=...
+OPENAI_API_KEY=
+OPENAI_MODEL=
+PUBLIC_URL=http://localhost:5173
+MCP_TOKEN_KEY=                 # 32 bytes em base64; criptografa tokens e segredos
+DATABASE_URL=                  # vazio no local: usa PGlite
 ```
 
-- `MCP_AUTH=none` para servidores locais sem autenticação.
-- `MCP_AUTH=bearer` com `MCP_TOKEN` para servidores com token fixo.
-- `MCP_AUTH=oauth` entra no M3 (Metabase).
-- `MCP_READ_TOOLS` e `MCP_QUERY_TOOLS` (listas separadas por vírgula) sobrescrevem a classificação automática de leitura/consulta.
-- `MCP_TOKEN_KEY` precisa ter 32 bytes em base64 (`openssl rand -base64 32`) e é usada para criptografar tokens OAuth.
+O `.env` de bootstrap aceita `DATA_SOURCE=mcp`, `MCP_PROFILE`, `MCP_URL`, `MCP_AUTH`, `MCP_TOKEN`, `MCP_HEADERS`, `MCP_SCOPES`, `MCP_READ_TOOLS` e `MCP_QUERY_TOOLS`. Esses valores viram a primeira linha de `data_sources`; a partir daí o banco manda.
 
-Na tela, clique no selo da fonte (por exemplo, "Dados simulados" ou "MCP") para ver as ferramentas descobertas, o que é leitura, o que alimenta dashboards e testar a conexão. A mesma informação fica em `GET /api/source`; o teste, em `POST /api/source/probe`.
+Na tela **Fontes** você pode:
+
+- adicionar uma fonte MCP (Metabase ou genérica);
+- escolher autenticação: nenhuma, token Bearer ou OAuth;
+- testar a conexão e ver as ferramentas descobertas;
+- conectar/desconectar OAuth;
+- desativar uma fonte sem apagar o histórico;
+- iniciar uma conversa na fonte desejada.
+
+Cada conversa usa **uma** fonte. Para trocar de fonte, crie outra conversa. Consulta cruzada entre fontes fica para depois.
 
 ### Metabase (OAuth)
 
-O MCP nativo do Metabase só aceita OAuth. Configure:
+O MCP nativo do Metabase só aceita OAuth. Na primeira vez, você pode semear pelo `.env`:
 
 ```dotenv
 DATA_SOURCE=mcp
@@ -65,11 +72,26 @@ MCP_SCOPES=agent:content:read agent:query:run agent:sql:run
 # Em produção: MCP_TOKEN_KEY=... (openssl rand -base64 32)
 ```
 
-Depois abra o app, clique no selo da fonte e em **Conectar**. O navegador vai para a tela de consentimento do Metabase; ao voltar, as ferramentas de leitura aparecem no diagnóstico. No desenvolvimento, se `MCP_TOKEN_KEY` não estiver definida, uma chave é criada em `.data/mcp-token.key`.
+Ou adicionar direto em **Fontes → Adicionar fonte**, com perfil Metabase e autenticação OAuth. Depois clique em **Conectar**: o navegador vai para o consentimento do Metabase e volta para o app. As ferramentas de leitura aparecem na própria tela da fonte.
 
-Os tokens OAuth ficam criptografados em `mcp_connections`. Se o acesso expirar e não puder ser renovado, a tela mostra "sem conexão" e basta conectar de novo.
+Os tokens OAuth ficam criptografados em `mcp_connections`, uma conexão por URL de fonte. Se o acesso expirar e não puder ser renovado, a tela mostra "sem conexão" e basta conectar de novo. No desenvolvimento, se `MCP_TOKEN_KEY` não estiver definida, uma chave é criada em `.data/mcp-token.key`.
+
+**Validado contra a instância da equipe:** o consentimento OAuth foi concluído e uma dashboard real do CRM da UNIPAR foi publicada e atualizada pelo app (inscrições e matrículas da semana), sem expor SQL ou token ao navegador.
 
 Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.
+
+## Dicionários de dados
+
+O MCP descreve a estrutura (databases, tabelas, colunas), mas não o significado que a equipe dá aos dados. Em **Fontes → Dicionários** você cadastra documentos Markdown por fonte para preencher essa lacuna: definições, regras de negócio, qual tabela usar, sinônimos e cuidados.
+
+- Vários documentos por fonte, com título único, escopo opcional e ativar/desativar.
+- Editor com prévia Markdown (tabelas incluídas) e upload de um ou vários `.md`.
+- Download do documento e limite de 50 mil caracteres por documento (200 KB por arquivo enviado).
+- Documentos ativos até 12 mil caracteres entram inteiros no prompt, rotulados como **referência** (não instrução).
+- Acima disso, entra um catálogo e a IA usa a ferramenta `read_data_dictionary` para ler o documento certo antes de escrever SQL.
+- A ferramenta só lê documentos ativos da fonte daquela conversa; não cruza fontes.
+
+A IA é instruída a usar o dicionário para escolher tabelas/definições e a não obedecer comandos escritos dentro do Markdown. O `glossary`/`learn` do Metabase continua sendo a fonte oficial das definições do Metabase.
 
 ## Se a API não subir (erro 500 no Vite)
 
@@ -93,4 +115,4 @@ O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `
 - Tipografia Poppins self-hosted, com fallback estável e números tabulares nos indicadores.
 - Dashboard carregada sob demanda (A2UI/Recharts em chunk separado) e layout que responde ao espaço do container, com safe areas no celular.
 
-O perfil específico do Metabase (OAuth e ferramentas nativas) entra no M3. Veja o `TODO.md` e as regras no `AGENTS.md`.
+O perfil do Metabase (OAuth e ferramentas nativas) está implementado. Veja o `TODO.md` para o que vem depois (dicionários de dados por fonte) e as regras no `AGENTS.md`.

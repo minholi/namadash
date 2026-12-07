@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { decrypt, encrypt } from "../../server/crypto";
 import { migrateDb } from "../../server/db";
-import { OAUTH_REDIRECT_URL, disconnectOAuth, finishOAuth, oauthIsConnected } from "../../server/sources/oauth";
+import { LEGACY_OAUTH_REDIRECT_URL, disconnectOAuth, finishOAuth, oauthIsConnected, oauthRedirectUrl } from "../../server/sources/oauth";
 
 beforeAll(async () => {
   await migrateDb();
@@ -17,8 +17,11 @@ describe("criptografia dos tokens", () => {
 });
 
 describe("OAuth", () => {
-  it("usa o callback do app", () => {
-    expect(OAUTH_REDIRECT_URL).toBe("http://localhost:5173/api/source/callback");
+  it("usa o callback antigo para a fonte semeada e um callback por fonte nova", () => {
+    expect(LEGACY_OAUTH_REDIRECT_URL).toBe("http://localhost:5173/api/source/callback");
+    expect(oauthRedirectUrl("00000000-0000-4000-8000-000000000002")).toBe(
+      "http://localhost:5173/api/sources/00000000-0000-4000-8000-000000000002/oauth/callback",
+    );
   });
 
   it("começa desconectado e aceita desconectar sem erro", async () => {
@@ -28,6 +31,8 @@ describe("OAuth", () => {
   });
 
   it("recusa callback com state inválido antes de falar com o provedor", async () => {
-    await expect(finishOAuth("https://metabase.example.com/api/metabase-mcp", "code", "state-errado")).rejects.toThrow(/inválido/);
+    await expect(
+      finishOAuth("https://metabase.example.com/api/metabase-mcp", LEGACY_OAUTH_REDIRECT_URL, "code", "state-errado"),
+    ).rejects.toThrow(/inválido/);
   });
 });

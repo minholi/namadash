@@ -1,16 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Database, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { ChatPane } from "@/components/ChatPane";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ConversationList } from "@/components/ConversationList";
-import { SourceDialog } from "@/components/SourceDialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
 import { cycleTheme, useTheme, useThemePreference } from "@/lib/theme";
+import type { SourceSummary } from "@/lib/source";
 import type { AppConfig, ChatMessage, Conversation, ConversationSummary, Me } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -26,9 +26,12 @@ export default function App() {
   const meQuery = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/me"), retry: false });
   const configQuery = useQuery({ queryKey: ["config"], queryFn: () => api<AppConfig>("/api/config"), retry: false });
   const listQuery = useQuery({ queryKey: ["conversations"], queryFn: () => api<ConversationSummary[]>("/api/conversations") });
+  const sourcesQuery = useQuery({ queryKey: ["sources"], queryFn: () => api<SourceSummary[]>("/api/sources") });
   const me = meQuery.data;
   const config = configQuery.data;
   const items = listQuery.data ?? [];
+  const sources = sourcesQuery.data ?? [];
+  const enabledSources = sources.filter((s) => s.enabled);
 
   const [conv, setConv] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -41,7 +44,7 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(() => localStorage.getItem("namadash:chat") !== "fechado");
   const [tab, setTab] = useState<"chat" | "dashboard">("chat");
   const [notice, setNotice] = useState<string | null>(null);
-  const [sourceOpen, setSourceOpen] = useState(false);
+  const [sourceId, setSourceId] = useState(() => localStorage.getItem("namadash:fonte") ?? "");
   const [creatingDemo, setCreatingDemo] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const wasBusy = useRef(false);
@@ -53,6 +56,17 @@ export default function App() {
     localStorage.setItem("namadash:lista", listOpen ? "aberta" : "fechada");
     localStorage.setItem("namadash:chat", chatOpen ? "aberto" : "fechado");
   }, [listOpen, chatOpen]);
+
+  useEffect(() => {
+    if (!enabledSources.length) return;
+    if (enabledSources.some((s) => s.id === sourceId)) return;
+    const preferred = enabledSources.find((s) => s.isDefault) ?? enabledSources[0];
+    setSourceId(preferred.id);
+  }, [enabledSources, sourceId]);
+
+  useEffect(() => {
+    if (sourceId) localStorage.setItem("namadash:fonte", sourceId);
+  }, [sourceId]);
 
   // A região viva fica fora das abas: no celular, a resposta continua sendo anunciada mesmo com a dashboard aberta.
   useEffect(() => {
@@ -94,9 +108,9 @@ export default function App() {
     if (!result) return;
     setNotice(result === "conectada" ? "Fonte conectada." : "Não foi possível conectar a fonte.");
     if (result === "conectada") {
-      setSourceOpen(true);
       void queryClient.invalidateQueries({ queryKey: ["config"] });
       void queryClient.invalidateQueries({ queryKey: ["source"] });
+      void queryClient.invalidateQueries({ queryKey: ["sources"] });
     }
     window.history.replaceState(null, "", window.location.pathname);
   }, [queryClient]);
@@ -109,7 +123,13 @@ export default function App() {
   };
 
   async function newConversation() {
-    const { id } = await api<{ id: string }>("/api/conversations", { method: "POST" });
+    // Dentro de uma conversa, a próxima começa na mesma fonte; na tela inicial vale o seletor.
+    const target = conv?.source.id ?? sourceId;
+    const { id } = await api<{ id: string }>("/api/conversations", {
+      method: "POST",
+      body: JSON.stringify({ sourceId: target || undefined }),
+    });
+    if (target) setSourceId(target);
     await refreshList();
     open(id);
   }
@@ -312,17 +332,14 @@ export default function App() {
           </span>
           namadash
         </h1>
-        {config && (
-          <button
-            type="button"
-            onClick={() => setSourceOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-secondary/15 px-2 py-0.5 text-xs font-medium text-secondary transition-colors hover:bg-secondary/25"
-            title="Ver a fonte de dados e as ferramentas descobertas"
-          >
-            <span className="hidden sm:inline">{config.source.kind === "simulated" ? "Dados simulados" : "MCP"}</span>
-            <Database className="size-3" />
-          </button>
-        )}
+        <Link
+          to="/fontes"
+          className="inline-flex items-center gap-1.5 rounded-full bg-secondary/15 px-2.5 py-1 text-xs font-medium text-secondary transition-colors hover:bg-secondary/25"
+          title="Gerenciar as fontes de dados e ver as ferramentas descobertas"
+        >
+          <Database className="size-3" />
+          <span className="max-w-32 truncate">{conv?.source.name ?? config?.source.profile ?? "Fontes"}</span>
+        </Link>
         {config?.demo && (
           <span className="hidden rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary sm:inline">
             IA em modo demonstração
@@ -403,14 +420,40 @@ export default function App() {
               <p className="text-sm leading-relaxed text-muted-foreground">
                 Peça uma análise e a IA monta uma dashboard. Deixe os números se atualizando sozinhos ou congele um momento.
               </p>
-              <Button onClick={newConversation}>Começar uma conversa</Button>
+              {enabledSources.length > 0 ? (
+                <div className="mx-auto flex max-w-sm flex-col gap-2 sm:flex-row">
+                  <select
+                    className="field"
+                    value={sourceId}
+                    onChange={(e) => setSourceId(e.target.value)}
+                    aria-label="Fonte de dados da nova conversa"
+                  >
+                    {enabledSources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {s.kind === "simulated" ? " (exemplo)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <Button onClick={newConversation} className="shrink-0">
+                    Começar uma conversa
+                  </Button>
+                </div>
+              ) : (
+                <Link to="/fontes" className={buttonVariants()}>
+                  Configurar uma fonte
+                </Link>
+              )}
             </div>
           ) : !conv ? (
             <p className="p-6 text-sm text-muted-foreground">{notice ?? "Carregando conversa…"}</p>
           ) : (
             <>
               <div className="flex items-center gap-1.5 border-b border-border bg-card px-3 py-2 lg:hidden">
-                <h2 className="mr-auto truncate text-sm font-semibold">{conv.title}</h2>
+                <div className="mr-auto min-w-0">
+                  <h2 className="truncate text-sm font-semibold">{conv.title}</h2>
+                  <p className="truncate text-[11px] text-muted-foreground">Fonte: {conv.source.name}</p>
+                </div>
                 {controls}
               </div>
               <div className="border-b border-border bg-card px-3 py-2 lg:hidden">
@@ -464,7 +507,7 @@ export default function App() {
                     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                       <BarChart3 className="size-8 text-muted-foreground/50" />
                       <p className="text-sm text-muted-foreground">A dashboard aparece aqui quando a IA montar uma.</p>
-                      {config?.source.profile !== "metabase" && (
+                      {sources.find((s) => s.id === conv.source.id)?.profile !== "metabase" && (
                         <Button variant="outline" size="sm" onClick={createDemo} disabled={creatingDemo}>
                           {creatingDemo ? <Loader2 className="animate-spin" /> : <BarChart3 />}
                           Criar dashboard de exemplo
@@ -479,7 +522,6 @@ export default function App() {
         </main>
       </div>
       {confirmDialog}
-      {sourceOpen && <SourceDialog onClose={() => setSourceOpen(false)} />}
     </div>
   );
 }

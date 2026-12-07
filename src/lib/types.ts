@@ -21,6 +21,9 @@ export type ConversationSummary = {
   id: string;
   title: string;
   ownerId: string;
+  sourceId: string;
+  sourceName: string;
+  sourceKind: "simulated" | "mcp";
   createdAt: string;
   updatedAt: string;
 };
@@ -45,6 +48,7 @@ export type Conversation = {
   id: string;
   title: string;
   ownerId: string;
+  source: { id: string; name: string; kind: "simulated" | "mcp" };
   createdAt: string;
   updatedAt: string;
   messages: ChatMessage[];
@@ -88,6 +92,7 @@ export type DashboardData = {
   components: unknown[];
   paramDefs: ParamDef[];
   queries: { id: string; title: string }[];
+  sourceId: string;
   sourceName: string;
   simulated: boolean;
   refreshMinutes: number | null;

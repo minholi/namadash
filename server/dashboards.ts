@@ -1,9 +1,9 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { checkComponents } from "./catalogo";
-import { assertReadOnly, dataSource, paramRefsOf, placeholdersOf, type DataSource } from "./sources";
+import { assertReadOnly, getSource, paramRefsOf, placeholdersOf, type DataSource } from "./sources";
 import { db } from "./db";
-import { conversations, dashboardSnapshots, dashboards, REFRESH_MINUTES, type ParamDef, type QueryDef } from "./schema";
+import { conversations, dashboardSnapshots, dashboards, REFRESH_MINUTES, SIMULATED_SOURCE_ID, type ParamDef, type QueryDef } from "./schema";
 
 export const MAX_ROWS = 500;
 
@@ -92,7 +92,7 @@ export function normalizeQuery(q: QueryInput, source: DataSource): QueryDef {
 }
 
 /** Roda todas as consultas. Uma consulta com erro é reportada, não derruba as demais. */
-export async function runQueries(queries: QueryDef[], params: Record<string, unknown>, source: DataSource = dataSource) {
+export async function runQueries(queries: QueryDef[], params: Record<string, unknown>, source: DataSource) {
   const data: Record<string, unknown[]> = {};
   const errors: Record<string, string> = {};
   await Promise.all(
@@ -118,8 +118,14 @@ export async function publishDashboard(
   messageId: string | null,
   userId: string,
   input: unknown,
-  source: DataSource = dataSource,
+  explicitSource?: DataSource,
 ): Promise<PublishResult> {
+  let source = explicitSource;
+  if (!source) {
+    const [conv] = await db.select({ sourceId: conversations.sourceId }).from(conversations).where(eq(conversations.id, conversationId));
+    if (!conv) return { ok: false, errors: ["Conversa não encontrada."] };
+    source = await getSource(conv.sourceId);
+  }
   const parsed = publishSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, errors: parsed.error.issues.map((i) => `${i.path.join(".") || "(raiz)"}: ${i.message}`) };
@@ -209,6 +215,7 @@ export async function publishDashboard(
       components,
       queries: stored,
       paramDefs: params,
+      sourceId: source.sourceId ?? SIMULATED_SOURCE_ID,
       sourceName: source.name,
       refreshMinutes: interval,
       createdBy: userId,
@@ -236,10 +243,11 @@ export async function refreshDashboard(
   given: Record<string, unknown>,
   save: boolean,
   label?: string,
-  source: DataSource = dataSource,
+  explicitSource?: DataSource,
 ) {
   const [dash] = await db.select().from(dashboards).where(eq(dashboards.id, dashboardId));
   if (!dash) throw new Error("Dashboard não encontrada.");
+  const source = explicitSource ?? (await getSource(dash.sourceId));
   const params = resolveParams(dash.paramDefs, given);
   const { data, errors } = await runQueries(dash.queries, params, source);
   const failed = Object.keys(errors).length ? errors : null;
@@ -279,9 +287,9 @@ export async function freezeDashboard(
   userId: string,
   given: Record<string, unknown>,
   label?: string,
-  source: DataSource = dataSource,
+  explicitSource?: DataSource,
 ) {
-  const snap = await refreshDashboard(dashboardId, userId, given, true, label?.trim() || "Congelada", source);
+  const snap = await refreshDashboard(dashboardId, userId, given, true, label?.trim() || "Congelada", explicitSource);
   await db.update(dashboards).set({ refreshMinutes: null }).where(eq(dashboards.id, dashboardId));
   return snap;
 }

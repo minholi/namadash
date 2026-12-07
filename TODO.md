@@ -21,7 +21,8 @@ A fonte de dados é plugável. Qualquer servidor MCP de dados pode ser conectado
 
 - Autenticação de aplicação, cadastro, login, papéis e compartilhamento.
 - Ferramentas MCP de escrita, criação, edição, exclusão, arquivamento ou envio.
-- Múltiplas fontes MCP simultâneas na interface.
+- Consulta cruzada entre fontes na mesma conversa.
+- Histórico de versões dos dicionários.
 - Agendamento de atualização no servidor (cron/worker). A atualização é dirigida pelo cliente.
 - PWA, service worker e modo offline.
 - Aplicativo mobile nativo.
@@ -38,7 +39,7 @@ A fonte de dados é plugável. Qualquer servidor MCP de dados pode ser conectado
 | Banco | Drizzle; PGlite local; PostgreSQL quando `DATABASE_URL` existir |
 | IA | OpenAI Responses API, com loop de ferramentas e streaming SSE |
 | MCP | `@modelcontextprotocol/sdk`, Streamable HTTP; stdio como opção secundária |
-| Fonte padrão | `simulated` (schema `demo` em PGlite em memória) |
+| Fonte padrão | a semeada do `.env`; sem ela, `simulated` (schema `demo` em PGlite em memória) |
 | Autenticação da v1 | Nenhuma; usuário local fixo com costura para auth futura |
 | Dashboards | Componentes A2UI + `QueryDef { id, title, tool, args }` |
 | Números | Sempre em snapshots versionados; nunca fixos no componente |
@@ -136,11 +137,44 @@ Objetivo: conectar no MCP nativo do Metabase e operar de verdade.
 - [x] Suporte a `execute_query` (MBQL) e `run_saved_question` sem filtros dinâmicos
 - [x] Instruções de uso no prompt (buscar métricas, navegar schema, aprender dialeto)
 - [x] Diagnóstico mostrando perfil, conexão, ferramentas e escopos
-- [ ] Teste real contra a instância da equipe, documentado no README
+- [x] Teste real contra a instância da equipe, documentado no README
 
-**Status:** implementação concluída e descoberta/registro OAuth validados contra `metabase.educa.dev.br` (URL de consentimento gerada com PKCE e escopos de leitura). Falta apenas o consentimento humano e o teste de uma dashboard com dados reais.
+**Concluído.** OAuth validado contra `metabase.educa.dev.br`; dashboard real do CRM da UNIPAR publicada (inscrições e matrículas da semana) e atualizada pelo app com a fonte correta. O refresh usa o token OAuth guardado e não expõe SQL nem segredo ao navegador.
 
 **Aceite:** a pessoa clica em "Conectar", autentica no Metabase, pergunta, recebe uma dashboard com números reais e consegue atualizar/congelar.
+
+### M3.5 — Múltiplas fontes (concluído)
+
+Objetivo: sair do `.env` como configuração única e permitir várias fontes cadastradas na tela, com uma fonte por conversa.
+
+- [x] Tabela `data_sources` e `source_id` em conversas/dashboards
+- [x] Bootstrap do `.env` uma única vez, com backfill de conversas/dashboards antigos
+- [x] Fonte `simulated` embutida e fonte `legacy` desativada para dashboards antigos
+- [x] Registry com cache por `updated_at`, reload e fechamento de adapters
+- [x] CRUD de fontes em `/api/sources`, com segredo criptografado e `hasSecret` (nunca o segredo)
+- [x] OAuth por fonte, com callback próprio e alias no callback antigo para preservar a conexão da Metabase
+- [x] Chat resolve a fonte pelo `source_id` da conversa
+- [x] Refresh/freeze resolvem a fonte pelo `source_id` da dashboard
+- [x] Tela `/fontes` com lista, cadastro, teste, conectar/desconectar, ativar/desativar, editar e excluir
+- [x] Seletor de fonte para novas conversas e fonte visível no cabeçalho
+- [x] Testes de cadastro, isolamento, conversas por fonte, bootstrap e backfill
+
+**Aceite:** a Metabase existente continuou conectada sem novo consentimento; conversas/dashboards antigos foram ligados à fonte certa; uma conversa nova na Metabase conversa e atualiza dashboards com números reais.
+
+### M3.6 — Dicionários de dados (concluído)
+
+Objetivo: permitir que a equipe explique o significado dos dados em Markdown, por fonte, sem depender do MCP.
+
+- [x] CRUD de `data_dictionaries` por fonte (título único, escopo, ativo, limite de 50 KB)
+- [x] Página `/fontes/:id/dicionarios` com lista, editor e preview Markdown (GFM, sem HTML cru)
+- [x] Upload de um ou vários `.md`, download e ativar/desativar
+- [x] Injeção automática até 12.000 caracteres no prompt, rotulada como referência (não instrução)
+- [x] Acima do teto: catálogo + ferramenta `read_data_dictionary` escopada à fonte
+- [x] Testes de CRUD, isolamento por fonte, limites de injeção e prompt injection
+
+**Concluído.** Documento pequeno entra inteiro no prompt e a IA respondeu usando as regras da equipe sem consultar o Metabase; documento grande entra como catálogo e é lido por `read_data_dictionary`. O preview usa `react-markdown` + `remark-gfm`, sem HTML cru.
+
+**Aceite:** cadastrar um dicionário da UNIPAR, perguntar usando uma definição da equipe e a IA escolher a tabela/regra correta.
 
 ### M4 — Hardening
 
@@ -184,7 +218,8 @@ Objetivo: deixar a v1 confiável e fácil de operar.
 
 ## Backlog pós-v1
 
-- Múltiplas fontes MCP cadastradas pela interface.
+- Consulta cruzada entre fontes na mesma conversa.
+- Histórico de versões e busca full-text nos dicionários.
 - Catálogo de métricas e glossário por fonte.
 - Exportação de dashboard (PDF/PNG/CSV).
 - Agendamento de atualização no servidor e envio por e-mail.

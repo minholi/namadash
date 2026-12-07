@@ -133,6 +133,64 @@ a2ui-basic-row {
 }
 
 @layer components {
+  .field {
+    @apply h-10 w-full rounded-md border border-border bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary/60 focus:ring-2 focus:ring-primary/15;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .markdown {
+    @apply text-sm leading-relaxed text-foreground;
+  }
+  .markdown > :first-child {
+    margin-top: 0;
+  }
+  .markdown > :last-child {
+    margin-bottom: 0;
+  }
+  .markdown h1 {
+    @apply mb-3 mt-6 text-xl font-semibold tracking-tight;
+  }
+  .markdown h2 {
+    @apply mb-2 mt-5 text-lg font-semibold tracking-tight;
+  }
+  .markdown h3 {
+    @apply mb-2 mt-4 text-base font-semibold;
+  }
+  .markdown p {
+    @apply my-3;
+  }
+  .markdown ul {
+    @apply my-3 list-disc space-y-1 pl-5;
+  }
+  .markdown ol {
+    @apply my-3 list-decimal space-y-1 pl-5;
+  }
+  .markdown blockquote {
+    @apply my-3 border-l-2 border-primary/40 pl-3 text-muted-foreground;
+  }
+  .markdown code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.85em];
+  }
+  .markdown pre {
+    @apply my-3 overflow-x-auto rounded-lg bg-muted p-3;
+  }
+  .markdown pre code {
+    @apply bg-transparent p-0;
+  }
+  .markdown table {
+    @apply my-3 w-full border-collapse text-sm;
+  }
+  .markdown th {
+    @apply border border-border bg-muted/60 px-2 py-1.5 text-left font-semibold;
+  }
+  .markdown td {
+    @apply border border-border px-2 py-1.5 align-top;
+  }
+  .markdown a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .markdown hr {
+    @apply my-5 border-border;
+  }
   .dash-card {
     @apply rounded-xl border border-border/70 bg-card;
     box-shadow: 0 1px 2px rgb(18 22 42 / 0.04), 0 1px 3px rgb(18 22 42 / 0.06);

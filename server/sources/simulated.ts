@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import type { QueryDef } from "../schema";
+import { SIMULATED_SOURCE_ID, type QueryDef } from "../schema";
 import {
   assertReadOnly,
   bindParams,
@@ -128,6 +128,7 @@ async function run(sql: string, params: Record<string, unknown>, maxRows: number
 
 export const simulated: DataSource = {
   name: "simulated",
+  sourceId: SIMULATED_SOURCE_ID,
   kind: "simulated",
   auth: "none",
   simulated: true,

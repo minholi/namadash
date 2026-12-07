@@ -6,10 +6,36 @@ export type SourceTool = {
   inputSchema: Record<string, unknown>;
 };
 
-export type SourceInfo = {
-  kind: "simulated" | "mcp";
+export type SourceKind = "simulated" | "mcp";
+export type SourceAuth = "none" | "bearer" | "oauth";
+
+export type SourceSummary = {
+  id: string;
   name: string;
-  auth: "none" | "bearer" | "oauth";
+  kind: SourceKind;
+  profile: string;
+  url: string | null;
+  auth: SourceAuth;
+  scopes: string[];
+  enabled: boolean;
+  origin: string;
+  hasSecret: boolean;
+  isDefault: boolean;
+  connected: boolean;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SourceInfo = {
+  id: string;
+  kind: SourceKind;
+  name: string;
+  profile: string;
+  enabled: boolean;
+  origin: string;
+  hasSecret: boolean;
+  auth: SourceAuth;
   scopes?: string[];
   simulated: boolean;
   configured: boolean;

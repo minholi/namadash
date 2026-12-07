@@ -11,7 +11,10 @@ import { mcpClients, mcpConnections } from "../schema";
 // consentimento no navegador. Os tokens ficam criptografados em mcp_connections, uma linha por URL.
 
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? "http://localhost:5173").replace(/\/$/, "");
-export const OAUTH_REDIRECT_URL = `${PUBLIC_URL}/api/source/callback`;
+export const LEGACY_OAUTH_REDIRECT_URL = `${PUBLIC_URL}/api/source/callback`;
+export function oauthRedirectUrl(sourceId: string) {
+  return `${PUBLIC_URL}/api/sources/${sourceId}/oauth/callback`;
+}
 
 /** Somente leitura: conteúdo, consultas e SQL nativo. Nada de escrita nem entregas. */
 export const METABASE_SCOPES = process.env.MCP_SCOPES ?? "agent:content:read agent:query:run agent:sql:run";
@@ -42,17 +45,18 @@ class SourceProvider implements OAuthClientProvider {
 
   constructor(
     private readonly sourceUrl: string,
+    private readonly redirectUrlValue: string,
     private readonly scope: string,
   ) {}
 
   get redirectUrl() {
-    return OAUTH_REDIRECT_URL;
+    return this.redirectUrlValue;
   }
 
   get clientMetadata(): OAuthClientMetadata {
     return {
       client_name: "namadash",
-      redirect_uris: [OAUTH_REDIRECT_URL],
+      redirect_uris: [this.redirectUrlValue],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
@@ -67,7 +71,7 @@ class SourceProvider implements OAuthClientProvider {
   }
 
   async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
-    const [row] = await db.select().from(mcpClients).where(eq(mcpClients.redirectUrl, OAUTH_REDIRECT_URL));
+    const [row] = await db.select().from(mcpClients).where(eq(mcpClients.redirectUrl, this.redirectUrlValue));
     if (!row) return undefined;
     try {
       return JSON.parse(decrypt(row.data)) as OAuthClientInformationMixed;
@@ -80,7 +84,7 @@ class SourceProvider implements OAuthClientProvider {
     const data = encrypt(JSON.stringify(info));
     await db
       .insert(mcpClients)
-      .values({ redirectUrl: OAUTH_REDIRECT_URL, data })
+      .values({ redirectUrl: this.redirectUrlValue, data })
       .onConflictDoUpdate({ target: mcpClients.redirectUrl, set: { data } });
   }
 
@@ -110,14 +114,14 @@ class SourceProvider implements OAuthClientProvider {
     if (scope === "all" || scope === "tokens") await save(this.sourceUrl, { tokens: undefined });
     if (scope === "all" || scope === "verifier") await save(this.sourceUrl, { verifier: undefined });
     if (scope === "all" || scope === "client") {
-      await db.delete(mcpClients).where(eq(mcpClients.redirectUrl, OAUTH_REDIRECT_URL));
+      await db.delete(mcpClients).where(eq(mcpClients.redirectUrl, this.redirectUrlValue));
     }
   }
 }
 
 /** Inicia o consentimento e devolve a URL para a qual o navegador deve ir. */
-export async function startOAuth(sourceUrl: string, scope = METABASE_SCOPES): Promise<string> {
-  const provider = new SourceProvider(sourceUrl, scope);
+export async function startOAuth(sourceUrl: string, redirectUrl: string, scope = METABASE_SCOPES): Promise<string> {
+  const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
   let result: Awaited<ReturnType<typeof auth>>;
   try {
     result = await auth(provider, { serverUrl: sourceUrl, scope });
@@ -132,18 +136,18 @@ export async function startOAuth(sourceUrl: string, scope = METABASE_SCOPES): Pr
 }
 
 /** Conclui o consentimento quando o navegador volta com code + state. */
-export async function finishOAuth(sourceUrl: string, code: string, state: string, scope = METABASE_SCOPES): Promise<void> {
+export async function finishOAuth(sourceUrl: string, redirectUrl: string, code: string, state: string, scope = METABASE_SCOPES): Promise<void> {
   const saved = await load(sourceUrl);
   if (!saved.state || saved.state !== state) throw new Error("Pedido de login inválido ou vencido. Tente conectar de novo.");
-  const provider = new SourceProvider(sourceUrl, scope);
+  const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
   const result = await auth(provider, { serverUrl: sourceUrl, authorizationCode: code, scope });
   if (result !== "AUTHORIZED") throw new Error("O login OAuth não foi concluído.");
   await save(sourceUrl, { state: undefined, verifier: undefined });
 }
 
 /** Transporte HTTP já com o provedor OAuth que lê/renova os tokens guardados. */
-export function createOAuthTransport(sourceUrl: string, scope = METABASE_SCOPES) {
-  const provider = new SourceProvider(sourceUrl, scope);
+export function createOAuthTransport(sourceUrl: string, redirectUrl: string, scope = METABASE_SCOPES) {
+  const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
   return {
     provider,
     transport: new StreamableHTTPClientTransport(new URL(sourceUrl), { authProvider: provider }),

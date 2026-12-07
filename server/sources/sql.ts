@@ -36,6 +36,8 @@ export type OAuthHandlers = {
 };
 
 export interface DataSource {
+  /** Identificador da fonte no banco; usado para dicionários e OAuth. */
+  sourceId?: string;
   /** Identificador curto guardado com a dashboard ("simulated", "mcp"). */
   name: string;
   kind: "simulated" | "mcp";

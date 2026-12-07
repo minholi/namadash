@@ -12,10 +12,24 @@ import {
 } from "./dashboards";
 import { currentUser } from "./auth";
 import { db } from "./db";
+import { createDictionary, deleteDictionary, getDictionary, listDictionaries, updateDictionary, type DictionaryMeta } from "./dictionaries";
 import { healthState } from "./health";
 import { APP_NAME, APP_VERSION } from "./meta";
-import { conversations, dashboardSnapshots, dashboards, messages } from "./schema";
-import { dataSource } from "./sources";
+import { conversations, dashboardSnapshots, dashboards, dataSources, messages, SIMULATED_SOURCE_ID } from "./schema";
+import {
+  closeSource,
+  decodeSecret,
+  defaultsFor,
+  defaultSourceId,
+  defaultSourceRow,
+  encodeSecret,
+  getSource,
+  listSourceRows,
+  sourceRowById,
+  type DataSource,
+  type SourceRow,
+} from "./sources";
+import { disconnectOAuth } from "./sources/oauth";
 import type { AppEnv } from "./types";
 
 export const api = new OpenAPIHono<AppEnv>({
@@ -61,6 +75,9 @@ const ConversationSummary = z
     id: z.string(),
     title: z.string(),
     ownerId: z.string(),
+    sourceId: z.string(),
+    sourceName: z.string(),
+    sourceKind: z.enum(["simulated", "mcp"]),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -91,6 +108,7 @@ const ConversationSchema = z
     id: z.string(),
     title: z.string(),
     ownerId: z.string(),
+    source: z.object({ id: z.string(), name: z.string(), kind: z.enum(["simulated", "mcp"]) }),
     createdAt: z.string(),
     updatedAt: z.string(),
     messages: z.array(ChatMessage),
@@ -132,6 +150,7 @@ const DashboardData = z
     components: z.array(z.unknown()),
     paramDefs: z.array(z.unknown()),
     queries: z.array(z.object({ id: z.string(), title: z.string() })),
+    sourceId: z.string(),
     sourceName: z.string(),
     simulated: z.boolean(),
     refreshMinutes: z.number().nullable(),
@@ -154,8 +173,13 @@ const SourceTool = z
 
 const SourceInfo = z
   .object({
+    id: z.string(),
     kind: z.enum(["simulated", "mcp"]),
     name: z.string(),
+    profile: z.string(),
+    enabled: z.boolean(),
+    origin: z.string(),
+    hasSecret: z.boolean(),
     auth: z.enum(["none", "bearer", "oauth"]),
     scopes: z.array(z.string()).optional(),
     simulated: z.boolean(),
@@ -175,6 +199,91 @@ const ProbeResult = z
   })
   .openapi("ProbeResult");
 
+const SourceSummary = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.enum(["simulated", "mcp"]),
+    profile: z.string(),
+    url: z.string().nullable(),
+    auth: z.enum(["none", "bearer", "oauth"]),
+    scopes: z.array(z.string()),
+    enabled: z.boolean(),
+    origin: z.string(),
+    hasSecret: z.boolean(),
+    isDefault: z.boolean(),
+    connected: z.boolean(),
+    error: z.string().optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .openapi("SourceSummary");
+
+const SourceInput = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    url: z.string().trim().url().max(500),
+    profile: z.enum(["metabase", "auto", "mcp", "generic"]).default("auto"),
+    auth: z.enum(["none", "bearer", "oauth"]).default("none"),
+    token: z.string().trim().max(4000).optional(),
+    headers: z.record(z.string().max(300)).optional(),
+    readTools: z.array(z.string().max(120)).max(100).optional(),
+    queryTools: z.array(z.string().max(120)).max(100).optional(),
+    scopes: z.string().trim().max(1000).optional(),
+    enabled: z.boolean().default(true),
+  })
+  .openapi("SourceInput");
+
+const SourcePatch = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    url: z.string().trim().url().max(500).optional(),
+    profile: z.enum(["metabase", "auto", "mcp", "generic"]).optional(),
+    auth: z.enum(["none", "bearer", "oauth"]).optional(),
+    token: z.string().max(4000).optional(),
+    headers: z.record(z.string().max(300)).optional(),
+    clearSecret: z.boolean().optional(),
+    readTools: z.array(z.string().max(120)).max(100).optional(),
+    queryTools: z.array(z.string().max(120)).max(100).optional(),
+    scopes: z.string().trim().max(1000).optional(),
+    enabled: z.boolean().optional(),
+  })
+  .openapi("SourcePatch");
+
+const DictionaryMetaSchema = z
+  .object({
+    id: z.string(),
+    sourceId: z.string(),
+    title: z.string(),
+    scope: z.string().nullable(),
+    active: z.boolean(),
+    size: z.number(),
+    createdBy: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .openapi("DictionaryMeta");
+
+const DictionaryDetailSchema = DictionaryMetaSchema.extend({ content: z.string() }).openapi("DictionaryDetail");
+
+const DictionaryInput = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+    scope: z.string().trim().max(120).nullish(),
+    content: z.string().min(1).max(50_000),
+    active: z.boolean().default(true),
+  })
+  .openapi("DictionaryInput");
+
+const DictionaryPatch = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    scope: z.string().trim().max(120).nullable().optional(),
+    content: z.string().min(1).max(50_000).optional(),
+    active: z.boolean().optional(),
+  })
+  .openapi("DictionaryPatch");
+
 const paramsError = {
   400: { description: "Pedido inválido.", content: { "application/json": { schema: ErrorSchema } } },
   404: { description: "Não encontrado.", content: { "application/json": { schema: ErrorSchema } } },
@@ -189,6 +298,12 @@ const SnapshotParam = z.object({
   id: z.string().uuid().openapi({ param: { name: "id", in: "path" } }),
   sid: z.string().uuid().openapi({ param: { name: "sid", in: "path" } }),
 });
+const DictionaryParam = z.object({
+  id: z.string().uuid().openapi({ param: { name: "id", in: "path" } }),
+  dictId: z.string().uuid().openapi({ param: { name: "dictId", in: "path" } }),
+});
+
+const dictionaryJson = (d: DictionaryMeta) => ({ ...d, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) });
 
 const iso = (d: Date) => d.toISOString();
 const snapshotJson = (s: {
@@ -220,6 +335,111 @@ async function ownedConversation(c: { req: { param: (name: string) => string } }
     .from(conversations)
     .where(and(eq(conversations.id, id), eq(conversations.ownerId, userId)));
   return conv ?? null;
+}
+
+const scopesOf = (row: SourceRow) => (row.scopes ?? "").split(/\s+/).filter(Boolean);
+
+function sourceBase(row: SourceRow) {
+  return {
+    id: row.id,
+    kind: row.kind as "simulated" | "mcp",
+    name: row.name,
+    profile: row.profile,
+    enabled: row.enabled,
+    origin: row.origin,
+    hasSecret: Boolean(row.secret),
+  };
+}
+
+async function sourceSummary(row: SourceRow, defaultId: string | null) {
+  let connected = false;
+  let error: string | undefined;
+  if (!row.enabled) error = "Fonte desativada.";
+  else {
+    try {
+      const source = await getSource(row.id);
+      connected = (await source.isConnected?.()) ?? true;
+      if (!connected) error = row.auth === "oauth" ? "Conecte-se à fonte OAuth." : "Fonte não conectada.";
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Fonte indisponível.";
+    }
+  }
+  return {
+    ...sourceBase(row),
+    url: row.url,
+    auth: row.auth as "none" | "bearer" | "oauth",
+    scopes: scopesOf(row),
+    isDefault: row.id === defaultId,
+    connected,
+    error,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+/** Diagnóstico completo de uma fonte, com as ferramentas que ela expõe. */
+async function sourceInfo(row: SourceRow) {
+  const base = {
+    ...sourceBase(row),
+    auth: row.auth as "none" | "bearer" | "oauth",
+    scopes: scopesOf(row),
+    simulated: row.kind === "simulated",
+    configured: row.kind === "simulated" || Boolean(row.url),
+  };
+  if (!row.enabled) return { ...base, connected: false, error: "Fonte desativada.", tools: [] };
+  let source: DataSource;
+  try {
+    source = await getSource(row.id);
+  } catch (e) {
+    return { ...base, connected: false, error: e instanceof Error ? e.message : "Fonte indisponível.", tools: [] };
+  }
+  const connected = (await source.isConnected?.()) ?? true;
+  if (!connected) {
+    return {
+      ...base,
+      connected: false,
+      error: row.auth === "oauth" ? "Conecte-se à fonte OAuth para liberar as ferramentas." : "Fonte não conectada.",
+      tools: [],
+    };
+  }
+  const tools = await source.listTools().catch(() => null);
+  if (!tools) return { ...base, connected: false, error: "Não foi possível conectar à fonte de dados.", tools: [] };
+  let instructions: string | undefined;
+  try {
+    instructions = (await source.probe?.())?.instructions;
+  } catch {
+    // listTools já respondeu: as instruções são um extra
+  }
+  return {
+    ...base,
+    connected: true,
+    instructions,
+    tools: tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description.slice(0, 500),
+      readOnly: tool.readOnly,
+      queryCapable: tool.queryCapable,
+      inputSchema: tool.inputSchema,
+    })),
+  };
+}
+
+/** Compatibilidade: as rotas /api/source falam com a fonte semeada pelo ambiente. */
+async function legacySourceRow(): Promise<SourceRow | null> {
+  const rows = await listSourceRows();
+  return rows.find((r) => r.origin === "env" && r.enabled) ?? rows.find((r) => r.origin === "env") ?? (await defaultSourceRow());
+}
+
+async function sourceForOAuth(id: string) {
+  const row = await sourceRowById(id);
+  if (!row) return { row: null, source: null, error: "Fonte não encontrada." };
+  if (!row.enabled) return { row, source: null, error: "A fonte está desativada." };
+  const source = await getSource(row.id).catch((e: unknown) => {
+    return e instanceof Error ? e : new Error("Fonte indisponível.");
+  });
+  if (source instanceof Error) return { row, source: null, error: source.message };
+  if (!source.oauth) return { row, source: null, error: "Esta fonte não usa OAuth." };
+  return { row, source, error: null };
 }
 
 // ---------- sistema ----------
@@ -261,99 +481,53 @@ api.openapi(
     responses: { 200: { description: "Configuração pública.", content: { "application/json": { schema: ConfigSchema } } } },
   }),
   async (c) => {
-    const connected = (await dataSource.isConnected?.()) ?? true;
+    const row = await defaultSourceRow();
+    let kind: "simulated" | "mcp" = "simulated";
+    let profile = "simulated";
+    let auth: "none" | "bearer" | "oauth" = "none";
+    let configured = false;
+    let connected = true;
+    if (row) {
+      kind = row.kind as "simulated" | "mcp";
+      profile = row.name;
+      auth = row.auth as "none" | "bearer" | "oauth";
+      configured = row.kind === "simulated" || Boolean(row.url);
+      try {
+        connected = (await (await getSource(row.id)).isConnected?.()) ?? true;
+      } catch {
+        connected = false;
+      }
+    }
     return c.json(
       {
         name: APP_NAME,
         version: APP_VERSION,
         demo: !process.env.OPENAI_API_KEY,
         database: (process.env.DATABASE_URL ? "postgres" : "pglite") as "postgres" | "pglite",
-        source: {
-          kind: dataSource.kind,
-          profile: dataSource.name,
-          auth: dataSource.auth,
-          configured: dataSource.kind === "simulated" || Boolean(process.env.MCP_URL),
-          connected,
-        },
+        source: { kind, profile, auth, configured, connected },
       },
       200,
     );
   },
 );
 
-// ---------- fonte de dados ----------
+// ---------- fontes de dados ----------
 
 api.openapi(
   createRoute({
     method: "get",
     path: "/source",
     tags: ["Fonte"],
-    summary: "Diagnóstico da fonte de dados",
+    summary: "Diagnóstico da fonte padrão (compatibilidade)",
     responses: {
       200: { description: "Estado da fonte e ferramentas descobertas.", content: { "application/json": { schema: SourceInfo } } },
+      404: { description: "Nenhuma fonte cadastrada.", content: { "application/json": { schema: ErrorSchema } } },
     },
   }),
   async (c) => {
-    const connected = (await dataSource.isConnected?.()) ?? true;
-    if (!connected) {
-      return c.json(
-        {
-          kind: dataSource.kind,
-          name: dataSource.name,
-          auth: dataSource.auth,
-          scopes: dataSource.scopes,
-          simulated: dataSource.simulated,
-          configured: true,
-          connected: false,
-          error: dataSource.auth === "oauth" ? "Conecte-se à fonte OAuth para liberar as ferramentas." : "Fonte não conectada.",
-          tools: [],
-        },
-        200,
-      );
-    }
-    const tools = await dataSource.listTools().catch(() => null);
-    if (!tools) {
-      return c.json(
-        {
-          kind: dataSource.kind,
-          name: dataSource.name,
-          auth: dataSource.auth,
-          scopes: dataSource.scopes,
-          simulated: dataSource.simulated,
-          configured: true,
-          connected: false,
-          error: "Não foi possível conectar à fonte de dados.",
-          tools: [],
-        },
-        200,
-      );
-    }
-    let instructions: string | undefined;
-    try {
-      instructions = (await dataSource.probe?.())?.instructions;
-    } catch {
-      // listTools já respondeu: as instruções são um extra
-    }
-    return c.json(
-      {
-        kind: dataSource.kind,
-        name: dataSource.name,
-        auth: dataSource.auth,
-        scopes: dataSource.scopes,
-        simulated: dataSource.simulated,
-        configured: true,
-        connected: true,
-        instructions,
-        tools: tools.map((t) => ({
-          name: t.name,
-          description: t.description.slice(0, 500),
-          readOnly: t.readOnly,
-          queryCapable: t.queryCapable,
-          inputSchema: t.inputSchema,
-        })),
-      },
-      200,
-    );
+    const row = await legacySourceRow();
+    if (!row) return c.json({ error: "Nenhuma fonte cadastrada." }, 404);
+    return c.json(await sourceInfo(row), 200);
   },
 );
 
@@ -362,7 +536,7 @@ api.openapi(
     method: "post",
     path: "/source/probe",
     tags: ["Fonte"],
-    summary: "Testa a conexão com a fonte de dados",
+    summary: "Testa a conexão com a fonte padrão (compatibilidade)",
     responses: {
       200: { description: "Fonte respondeu.", content: { "application/json": { schema: ProbeResult } } },
       502: { description: "Fonte não respondeu.", content: { "application/json": { schema: ErrorSchema } } },
@@ -370,7 +544,8 @@ api.openapi(
   }),
   async (c) => {
     try {
-      const result = (await dataSource.probe?.()) ?? { ok: true, tools: (await dataSource.listTools()).length };
+      const source = await getSource((await legacySourceRow())!.id);
+      const result = (await source.probe?.()) ?? { ok: true, tools: (await source.listTools()).length };
       return c.json({ ok: true, tools: result.tools, instructions: result.instructions }, 200);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "A fonte não respondeu." }, 502);
@@ -383,7 +558,7 @@ api.openapi(
     method: "post",
     path: "/source/connect",
     tags: ["Fonte"],
-    summary: "Inicia o login OAuth da fonte",
+    summary: "Inicia o login OAuth da fonte padrão (compatibilidade)",
     responses: {
       200: { description: "URL de consentimento.", content: { "application/json": { schema: z.object({ url: z.string() }) } } },
       400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
@@ -391,9 +566,12 @@ api.openapi(
     },
   }),
   async (c) => {
-    if (!dataSource.oauth) return c.json({ error: "Esta fonte não usa OAuth." }, 400);
+    const row = await legacySourceRow();
+    if (!row) return c.json({ error: "Nenhuma fonte cadastrada." }, 400);
     try {
-      return c.json({ url: await dataSource.oauth.start() }, 200);
+      const source = await getSource(row.id);
+      if (!source.oauth) return c.json({ error: "Esta fonte não usa OAuth." }, 400);
+      return c.json({ url: await source.oauth.start() }, 200);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "Não foi possível iniciar o login." }, 502);
     }
@@ -403,9 +581,12 @@ api.openapi(
 api.get("/source/callback", async (c) => {
   const code = c.req.query("code");
   const state = c.req.query("state");
-  if (!code || !state || c.req.query("error") || !dataSource.oauth) return c.redirect("/?fonte=erro");
+  const row = await legacySourceRow();
+  if (!code || !state || c.req.query("error") || !row) return c.redirect("/?fonte=erro");
   try {
-    await dataSource.oauth.finish(code, state);
+    const source = await getSource(row.id);
+    if (!source.oauth) return c.redirect("/?fonte=erro");
+    await source.oauth.finish(code, state);
     return c.redirect("/?fonte=conectada");
   } catch {
     return c.redirect("/?fonte=erro");
@@ -417,15 +598,381 @@ api.openapi(
     method: "post",
     path: "/source/disconnect",
     tags: ["Fonte"],
-    summary: "Desconecta a fonte OAuth",
+    summary: "Desconecta a fonte padrão (compatibilidade)",
     responses: {
       200: { description: "Desconectada.", content: { "application/json": { schema: OkSchema } } },
       400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
     },
   }),
   async (c) => {
-    if (!dataSource.oauth) return c.json({ error: "Esta fonte não usa OAuth." }, 400);
-    await dataSource.oauth.disconnect();
+    const row = await legacySourceRow();
+    if (!row) return c.json({ error: "Nenhuma fonte cadastrada." }, 400);
+    const source = await getSource(row.id);
+    if (!source.oauth) return c.json({ error: "Esta fonte não usa OAuth." }, 400);
+    await source.oauth.disconnect();
+    return c.json({ ok: true }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/sources",
+    tags: ["Fontes"],
+    summary: "Lista as fontes de dados cadastradas",
+    responses: { 200: { description: "Fontes.", content: { "application/json": { schema: z.array(SourceSummary) } } } },
+  }),
+  async (c) => {
+    const rows = await listSourceRows();
+    const defaultId = await defaultSourceId().catch(() => null);
+    const items = await Promise.all(rows.map((row) => sourceSummary(row, defaultId)));
+    return c.json(items, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/sources",
+    tags: ["Fontes"],
+    summary: "Cadastra uma fonte MCP",
+    request: { body: { content: { "application/json": { schema: SourceInput } } } },
+    responses: {
+      200: { description: "Fonte criada.", content: { "application/json": { schema: SourceSummary } } },
+      409: { description: "Já existe uma fonte com essa URL.", content: { "application/json": { schema: ErrorSchema } } },
+      422: { description: "Dados incompletos.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const body = c.req.valid("json");
+    if (body.auth === "bearer" && !body.token) return c.json({ error: "Informe o token para a autenticação Bearer." }, 422);
+    const defaults = defaultsFor(body.profile);
+    try {
+      const [row] = await db
+        .insert(dataSources)
+        .values({
+          name: body.name,
+          kind: "mcp",
+          profile: body.profile,
+          url: body.url,
+          auth: body.auth,
+          secret: encodeSecret({ token: body.token, headers: body.headers }),
+          readTools: body.readTools ?? defaults.readTools ?? null,
+          queryTools: body.queryTools ?? defaults.queryTools ?? null,
+          scopes: body.scopes ?? defaults.scopes ?? null,
+          enabled: body.enabled,
+          origin: "ui",
+          createdBy: user.id,
+        })
+        .returning();
+      return c.json(await sourceSummary(row, await defaultSourceId().catch(() => null)), 200);
+    } catch (e) {
+      const message = e instanceof Error && /unique|duplicate/i.test(e.message) ? "Já existe uma fonte com essa URL." : "Não foi possível cadastrar a fonte.";
+      return c.json({ error: message }, 409);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/sources/{id}",
+    tags: ["Fontes"],
+    summary: "Detalha uma fonte e as ferramentas descobertas",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Fonte.", content: { "application/json": { schema: SourceInfo } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const row = await sourceRowById(c.req.valid("param").id);
+    if (!row) return c.json({ error: "Não encontrado." }, 404);
+    return c.json(await sourceInfo(row), 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "patch",
+    path: "/sources/{id}",
+    tags: ["Fontes"],
+    summary: "Edita uma fonte",
+    request: { params: IdParam, body: { content: { "application/json": { schema: SourcePatch } } } },
+    responses: {
+      200: { description: "Fonte atualizada.", content: { "application/json": { schema: SourceSummary } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const row = await sourceRowById(c.req.valid("param").id);
+    if (!row) return c.json({ error: "Não encontrado." }, 404);
+    if (row.kind === "simulated") return c.json({ error: "A fonte simulada não pode ser editada." }, 400);
+    const body = c.req.valid("json");
+    const auth = body.auth ?? (row.auth as "none" | "bearer" | "oauth");
+    const url = body.url ?? row.url;
+    if (!url) return c.json({ error: "Informe a URL do servidor MCP." }, 400);
+    if (auth === "bearer" && !body.token && !row.secret) return c.json({ error: "Informe o token para a autenticação Bearer." }, 400);
+    const profile = body.profile ?? row.profile;
+    const defaults = defaultsFor(profile);
+    const secret = decodeSecret(row.secret);
+    if (body.clearSecret) {
+      secret.token = undefined;
+      secret.headers = undefined;
+    }
+    if (body.token !== undefined) secret.token = body.token.trim() || undefined;
+    if (body.headers !== undefined) secret.headers = Object.keys(body.headers).length ? body.headers : undefined;
+    if (auth === "bearer" && !secret.token) return c.json({ error: "Informe o token para a autenticação Bearer." }, 400);
+
+    await db
+      .update(dataSources)
+      .set({
+        name: body.name ?? row.name,
+        url,
+        profile,
+        auth,
+        secret: encodeSecret(secret),
+        readTools: body.readTools ?? (profile !== row.profile ? (defaults.readTools ?? null) : row.readTools),
+        queryTools: body.queryTools ?? (profile !== row.profile ? (defaults.queryTools ?? null) : row.queryTools),
+        scopes: body.scopes ?? (profile !== row.profile ? (defaults.scopes ?? null) : row.scopes),
+        enabled: body.enabled ?? row.enabled,
+        updatedAt: new Date(),
+      })
+      .where(eq(dataSources.id, row.id));
+    await closeSource(row.id);
+    const updated = await sourceRowById(row.id);
+    return c.json(await sourceSummary(updated!, await defaultSourceId().catch(() => null)), 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "delete",
+    path: "/sources/{id}",
+    tags: ["Fontes"],
+    summary: "Exclui uma fonte sem uso",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Fonte excluída.", content: { "application/json": { schema: OkSchema } } },
+      409: { description: "Fonte embutida ou em uso.", content: { "application/json": { schema: ErrorSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const row = await sourceRowById(c.req.valid("param").id);
+    if (!row) return c.json({ error: "Não encontrado." }, 404);
+    if (row.id === SIMULATED_SOURCE_ID || row.kind === "simulated") {
+      return c.json({ error: "A fonte simulada é embutida e não pode ser excluída." }, 409);
+    }
+    const [used] = await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.sourceId, row.id)).limit(1);
+    if (used) return c.json({ error: "Há conversas usando esta fonte. Desative-a em vez de excluir." }, 409);
+    const [dash] = await db.select({ id: dashboards.id }).from(dashboards).where(eq(dashboards.sourceId, row.id)).limit(1);
+    if (dash) return c.json({ error: "Há dashboards usando esta fonte. Desative-a em vez de excluir." }, 409);
+    await closeSource(row.id);
+    if (row.url) await disconnectOAuth(row.url);
+    await db.delete(dataSources).where(eq(dataSources.id, row.id));
+    return c.json({ ok: true }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/sources/{id}/probe",
+    tags: ["Fontes"],
+    summary: "Testa a conexão com uma fonte",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Fonte respondeu.", content: { "application/json": { schema: ProbeResult } } },
+      502: { description: "Fonte não respondeu.", content: { "application/json": { schema: ErrorSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    try {
+      const source = await getSource(c.req.valid("param").id);
+      const result = (await source.probe?.()) ?? { ok: true, tools: (await source.listTools()).length };
+      return c.json({ ok: true, tools: result.tools, instructions: result.instructions }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "A fonte não respondeu." }, 502);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/sources/{id}/connect",
+    tags: ["Fontes"],
+    summary: "Inicia o login OAuth de uma fonte",
+    request: { params: IdParam },
+    responses: {
+      ...paramsError,
+      200: { description: "URL de consentimento.", content: { "application/json": { schema: z.object({ url: z.string() }) } } },
+      400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
+      502: { description: "O provedor não respondeu.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    const { source, error } = await sourceForOAuth(c.req.valid("param").id);
+    if (!source) return c.json({ error: error ?? "Fonte indisponível." }, 400);
+    try {
+      return c.json({ url: await source.oauth!.start() }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível iniciar o login." }, 502);
+    }
+  },
+);
+
+api.get("/sources/:id/oauth/callback", async (c) => {
+  const code = c.req.query("code");
+  const state = c.req.query("state");
+  if (!code || !state || c.req.query("error")) return c.redirect("/?fonte=erro");
+  const { source } = await sourceForOAuth(c.req.param("id"));
+  if (!source?.oauth) return c.redirect("/?fonte=erro");
+  try {
+    await source.oauth.finish(code, state);
+    return c.redirect("/?fonte=conectada");
+  } catch {
+    return c.redirect("/?fonte=erro");
+  }
+});
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/sources/{id}/disconnect",
+    tags: ["Fontes"],
+    summary: "Desconecta o OAuth de uma fonte",
+    request: { params: IdParam },
+    responses: {
+      ...paramsError,
+      200: { description: "Desconectada.", content: { "application/json": { schema: OkSchema } } },
+      400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    const { source, error } = await sourceForOAuth(c.req.valid("param").id);
+    if (!source) return c.json({ error: error ?? "Fonte indisponível." }, 400);
+    await source.oauth!.disconnect();
+    return c.json({ ok: true }, 200);
+  },
+);
+
+// ---------- dicionários de dados ----------
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/sources/{id}/dictionaries",
+    tags: ["Dicionários"],
+    summary: "Lista os dicionários de uma fonte",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Dicionários.", content: { "application/json": { schema: z.array(DictionaryMetaSchema) } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const source = await sourceRowById(c.req.valid("param").id);
+    if (!source) return c.json({ error: "Não encontrado." }, 404);
+    const rows = await listDictionaries(source.id);
+    return c.json(rows.map(dictionaryJson), 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/sources/{id}/dictionaries",
+    tags: ["Dicionários"],
+    summary: "Cria um dicionário Markdown para a fonte",
+    request: { params: IdParam, body: { content: { "application/json": { schema: DictionaryInput } } } },
+    responses: {
+      200: { description: "Dicionário criado.", content: { "application/json": { schema: DictionaryMetaSchema } } },
+      409: { description: "Já existe um dicionário com esse título.", content: { "application/json": { schema: ErrorSchema } } },
+      422: { description: "Conteúdo inválido.", content: { "application/json": { schema: ErrorSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const source = await sourceRowById(c.req.valid("param").id);
+    if (!source) return c.json({ error: "Não encontrado." }, 404);
+    try {
+      const doc = await createDictionary(source.id, c.req.valid("json"), user.id);
+      return c.json(dictionaryJson(doc), 200);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Não foi possível criar o dicionário.";
+      return c.json({ error: message }, /Já existe/.test(message) ? 409 : 422);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/sources/{id}/dictionaries/{dictId}",
+    tags: ["Dicionários"],
+    summary: "Abre um dicionário com o conteúdo",
+    request: { params: DictionaryParam },
+    responses: {
+      200: { description: "Dicionário.", content: { "application/json": { schema: DictionaryDetailSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const { id, dictId } = c.req.valid("param");
+    const row = await getDictionary(id, dictId);
+    if (!row) return c.json({ error: "Não encontrado." }, 404);
+    return c.json({ ...dictionaryJson({ ...row, size: row.content.length }), content: row.content }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "patch",
+    path: "/sources/{id}/dictionaries/{dictId}",
+    tags: ["Dicionários"],
+    summary: "Edita ou ativa/desativa um dicionário",
+    request: { params: DictionaryParam, body: { content: { "application/json": { schema: DictionaryPatch } } } },
+    responses: {
+      200: { description: "Dicionário atualizado.", content: { "application/json": { schema: DictionaryMetaSchema } } },
+      409: { description: "Já existe um dicionário com esse título.", content: { "application/json": { schema: ErrorSchema } } },
+      422: { description: "Conteúdo inválido.", content: { "application/json": { schema: ErrorSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const { id, dictId } = c.req.valid("param");
+    try {
+      const doc = await updateDictionary(id, dictId, c.req.valid("json"));
+      if (!doc) return c.json({ error: "Não encontrado." }, 404);
+      return c.json(dictionaryJson(doc), 200);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Não foi possível salvar o dicionário.";
+      return c.json({ error: message }, /Já existe/.test(message) ? 409 : 422);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "delete",
+    path: "/sources/{id}/dictionaries/{dictId}",
+    tags: ["Dicionários"],
+    summary: "Apaga um dicionário",
+    request: { params: DictionaryParam },
+    responses: {
+      200: { description: "Apagado.", content: { "application/json": { schema: OkSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const { id, dictId } = c.req.valid("param");
+    const deleted = await deleteDictionary(id, dictId);
+    if (!deleted) return c.json({ error: "Não encontrado." }, 404);
     return c.json({ ok: true }, 200);
   },
 );
@@ -445,17 +992,21 @@ api.openapi(
   async (c) => {
     const user = currentUser(c);
     const rows = await db
-      .select()
+      .select({ conv: conversations, sourceName: dataSources.name, sourceKind: dataSources.kind })
       .from(conversations)
+      .innerJoin(dataSources, eq(conversations.sourceId, dataSources.id))
       .where(eq(conversations.ownerId, user.id))
       .orderBy(desc(conversations.updatedAt));
     return c.json(
-      rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        ownerId: r.ownerId,
-        createdAt: iso(r.createdAt),
-        updatedAt: iso(r.updatedAt),
+      rows.map(({ conv, sourceName, sourceKind }) => ({
+        id: conv.id,
+        title: conv.title,
+        ownerId: conv.ownerId,
+        sourceId: conv.sourceId,
+        sourceName,
+        sourceKind: sourceKind as "simulated" | "mcp",
+        createdAt: iso(conv.createdAt),
+        updatedAt: iso(conv.updatedAt),
       })),
       200,
     );
@@ -467,13 +1018,27 @@ api.openapi(
     method: "post",
     path: "/conversations",
     tags: ["Conversas"],
-    summary: "Cria uma conversa",
-    responses: { 200: { description: "Conversa criada.", content: { "application/json": { schema: z.object({ id: z.string() }) } } } },
+    summary: "Cria uma conversa em uma fonte",
+    responses: {
+      200: {
+        description: "Conversa criada.",
+        content: { "application/json": { schema: z.object({ id: z.string(), sourceId: z.string() }) } },
+      },
+      422: { description: "Fonte inválida.", content: { "application/json": { schema: ErrorSchema } } },
+      ...paramsError,
+    },
   }),
   async (c) => {
     const user = currentUser(c);
-    const [conv] = await db.insert(conversations).values({ ownerId: user.id }).returning();
-    return c.json({ id: conv.id }, 200);
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z.object({ sourceId: z.string().uuid().optional() }).safeParse(raw ?? {});
+    if (!parsed.success) return c.json({ error: "Fonte inválida." }, 422);
+    const sourceId = parsed.data.sourceId ?? (await defaultSourceId());
+    const row = await sourceRowById(sourceId);
+    if (!row) return c.json({ error: "Fonte não encontrada." }, 404);
+    if (!row.enabled) return c.json({ error: "A fonte está desativada." }, 400);
+    const [conv] = await db.insert(conversations).values({ ownerId: user.id, sourceId: row.id }).returning();
+    return c.json({ id: conv.id, sourceId: conv.sourceId }, 200);
   },
 );
 
@@ -500,7 +1065,13 @@ api.openapi(
     const user = currentUser(c);
     const conv = await ownedConversation(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
-    const result = await publishDemo(conv.id, user.id, dataSource);
+    let source: DataSource;
+    try {
+      source = await getSource(conv.sourceId);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Fonte indisponível." }, 400);
+    }
+    const result = await publishDemo(conv.id, user.id, source);
     if (!result.ok) return c.json({ error: result.errors.join("; ") }, 400);
     return c.json({ ok: true, dashboardId: result.dashboardId, title: result.title, messageId: result.messageId }, 200);
   },
@@ -521,11 +1092,13 @@ api.openapi(
   async (c) => {
     const user = currentUser(c);
     const { id } = c.req.valid("param");
-    const [conv] = await db
-      .select()
+    const [row] = await db
+      .select({ conv: conversations, source: dataSources })
       .from(conversations)
+      .innerJoin(dataSources, eq(conversations.sourceId, dataSources.id))
       .where(and(eq(conversations.id, id), eq(conversations.ownerId, user.id)));
-    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (!row) return c.json({ error: "Não encontrado." }, 404);
+    const conv = row.conv;
 
     const msgs = await db
       .select({
@@ -556,6 +1129,7 @@ api.openapi(
         id: conv.id,
         title: conv.title,
         ownerId: conv.ownerId,
+        source: { id: row.source.id, name: row.source.name, kind: row.source.kind as "simulated" | "mcp" },
         createdAt: iso(conv.createdAt),
         updatedAt: iso(conv.updatedAt),
         messages: msgs.map((m) => ({
@@ -722,6 +1296,7 @@ api.openapi(
           .orderBy(desc(dashboardSnapshots.seq))
           .limit(1);
     if (!snap) return c.json({ error: "Não encontrado." }, 404);
+    const source = await getSource(dash.sourceId).catch(() => null);
 
     return c.json(
       {
@@ -731,8 +1306,9 @@ api.openapi(
         components: dash.components,
         paramDefs: dash.paramDefs,
         queries: dash.queries.map((q) => ({ id: q.id, title: q.title })),
+        sourceId: dash.sourceId,
         sourceName: dash.sourceName,
-        simulated: dataSource.simulated,
+        simulated: source?.simulated ?? false,
         refreshMinutes: dash.refreshMinutes,
         snapshot: snapshotJson(snap),
         snapshots: (await snapshotsOf(dash.id)).map((s) => ({ ...s, createdAt: iso(s.createdAt) })),

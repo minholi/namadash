@@ -6,7 +6,7 @@ import { createApp } from "./app";
 import { migrateDb } from "./db";
 import { healthState } from "./health";
 import { logger } from "./logger";
-import { dataSource } from "./sources";
+import { bootstrapSources, closeAllSources } from "./sources";
 
 const production = process.env.NODE_ENV === "production";
 // Publicado: a plataforma define PORT (8080). Local: a API usa 8787, para onde o Vite encaminha /api.
@@ -31,6 +31,7 @@ if (production) {
 }
 
 await migrateDb();
+await bootstrapSources();
 const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
   logger.info({ port }, "servidor ouvindo");
 });
@@ -43,7 +44,7 @@ function shutdown(signal: string) {
   logger.info({ signal }, "encerrando");
   healthState.draining = true;
   setTimeout(() => {
-    void dataSource.close?.();
+    void closeAllSources();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5_000).unref();
   }, DRAIN_MS);

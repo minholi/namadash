@@ -23,11 +23,45 @@ export type ParamDef = {
 /** Intervalos de atualização automática oferecidos na tela, em minutos. */
 export const REFRESH_MINUTES = [5, 15, 30, 60, 360, 1440] as const;
 
+/** Fonte simulada embutida; o ID é fixo para a migração conseguir apontar conversas antigas para ela. */
+export const SIMULATED_SOURCE_ID = "00000000-0000-4000-8000-000000000001";
+
+export type SourceAuth = "none" | "bearer" | "oauth";
+
+/** Uma fonte de dados cadastrada na aplicação. */
+export const dataSources = pgTable(
+  "data_sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("mcp"), // simulated | mcp
+    profile: text("profile").notNull().default("auto"),
+    url: text("url"),
+    auth: text("auth").notNull().default("none"),
+    /** JSON criptografado com token/headers. Nunca sai do servidor. */
+    secret: text("secret"),
+    readTools: jsonb("read_tools").$type<string[]>(),
+    queryTools: jsonb("query_tools").$type<string[]>(),
+    scopes: text("scopes"),
+    enabled: boolean("enabled").notNull().default(true),
+    /** builtin | env | ui | legacy */
+    origin: text("origin").notNull().default("ui"),
+    createdBy: text("created_by").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("data_sources_url_unique").on(t.url)],
+);
+
 export const conversations = pgTable(
   "conversations",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     ownerId: text("owner_id").notNull().default("local"),
+    sourceId: uuid("source_id")
+      .notNull()
+      .default(SIMULATED_SOURCE_ID)
+      .references(() => dataSources.id, { onDelete: "restrict" }),
     title: text("title").notNull().default("Nova conversa"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -62,6 +96,10 @@ export const dashboards = pgTable(
     components: jsonb("components").notNull().$type<unknown[]>(),
     queries: jsonb("queries").notNull().$type<QueryDef[]>(),
     paramDefs: jsonb("param_defs").notNull().$type<ParamDef[]>(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .default(SIMULATED_SOURCE_ID)
+      .references(() => dataSources.id, { onDelete: "restrict" }),
     sourceName: text("source_name").notNull().default("simulated"),
     /** Minutos entre atualizações; null significa congelada. */
     refreshMinutes: integer("refresh_minutes"),
@@ -91,6 +129,25 @@ export const dashboardSnapshots = pgTable(
     index("snapshots_dashboard_idx").on(t.dashboardId, t.seq),
     uniqueIndex("snapshots_dashboard_seq_unique").on(t.dashboardId, t.seq),
   ],
+);
+
+/** Dicionários Markdown de uma fonte; vários por fonte, um por assunto/database. */
+export const dataDictionaries = pgTable(
+  "data_dictionaries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => dataSources.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    scope: text("scope"),
+    content: text("content").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdBy: text("created_by").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("data_dictionaries_source_title_unique").on(t.sourceId, t.title)],
 );
 
 /** Tokens OAuth de uma fonte MCP, sempre criptografados. */
