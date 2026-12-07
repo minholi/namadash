@@ -11,6 +11,7 @@ export type AppConfig = {
   source: {
     kind: "simulated" | "mcp";
     profile: string;
+    auth: "none" | "bearer" | "oauth";
     configured: boolean;
     connected: boolean;
   };

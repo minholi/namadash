@@ -51,6 +51,24 @@ MCP_TOKEN=...
 
 Na tela, clique no selo da fonte (por exemplo, "Dados simulados" ou "MCP") para ver as ferramentas descobertas, o que é leitura, o que alimenta dashboards e testar a conexão. A mesma informação fica em `GET /api/source`; o teste, em `POST /api/source/probe`.
 
+### Metabase (OAuth)
+
+O MCP nativo do Metabase só aceita OAuth. Configure:
+
+```dotenv
+DATA_SOURCE=mcp
+MCP_PROFILE=metabase
+MCP_URL=https://seu-metabase/api/metabase-mcp
+MCP_AUTH=oauth
+PUBLIC_URL=http://localhost:5173
+MCP_SCOPES=agent:content:read agent:query:run agent:sql:run
+# Em produção: MCP_TOKEN_KEY=... (openssl rand -base64 32)
+```
+
+Depois abra o app, clique no selo da fonte e em **Conectar**. O navegador vai para a tela de consentimento do Metabase; ao voltar, as ferramentas de leitura aparecem no diagnóstico. No desenvolvimento, se `MCP_TOKEN_KEY` não estiver definida, uma chave é criada em `.data/mcp-token.key`.
+
+Os tokens OAuth ficam criptografados em `mcp_connections`. Se o acesso expirar e não puder ser renovado, a tela mostra "sem conexão" e basta conectar de novo.
+
 Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.
 
 ## Se a API não subir (erro 500 no Vite)

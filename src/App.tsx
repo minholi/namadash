@@ -93,8 +93,13 @@ export default function App() {
     const result = new URLSearchParams(window.location.search).get("fonte");
     if (!result) return;
     setNotice(result === "conectada" ? "Fonte conectada." : "Não foi possível conectar a fonte.");
+    if (result === "conectada") {
+      setSourceOpen(true);
+      void queryClient.invalidateQueries({ queryKey: ["config"] });
+      void queryClient.invalidateQueries({ queryKey: ["source"] });
+    }
     window.history.replaceState(null, "", window.location.pathname);
-  }, []);
+  }, [queryClient]);
 
   const refreshList = useCallback(() => queryClient.invalidateQueries({ queryKey: ["conversations"] }), [queryClient]);
 
@@ -457,10 +462,12 @@ export default function App() {
                     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                       <BarChart3 className="size-8 text-muted-foreground/50" />
                       <p className="text-sm text-muted-foreground">A dashboard aparece aqui quando a IA montar uma.</p>
-                      <Button variant="outline" size="sm" onClick={createDemo} disabled={creatingDemo}>
-                        {creatingDemo ? <Loader2 className="animate-spin" /> : <BarChart3 />}
-                        Criar dashboard de exemplo
-                      </Button>
+                      {config?.source.profile !== "metabase" && (
+                        <Button variant="outline" size="sm" onClick={createDemo} disabled={creatingDemo}>
+                          {creatingDemo ? <Loader2 className="animate-spin" /> : <BarChart3 />}
+                          Criar dashboard de exemplo
+                        </Button>
+                      )}
                     </div>
                   )}
                 </section>

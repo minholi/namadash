@@ -148,6 +148,7 @@ MCP_PROFILE=auto               # auto | generic | metabase
 MCP_URL=
 MCP_TRANSPORT=http             # http (stdio entra depois)
 MCP_AUTH=none                  # none | bearer | oauth
+MCP_SCOPES=                    # ex.: agent:content:read agent:query:run agent:sql:run
 MCP_TOKEN=
 MCP_HEADERS=                   # JSON opcional
 MCP_READ_TOOLS=                # lista separada por vírgula; override da allowlist

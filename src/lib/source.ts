@@ -9,6 +9,8 @@ export type SourceTool = {
 export type SourceInfo = {
   kind: "simulated" | "mcp";
   name: string;
+  auth: "none" | "bearer" | "oauth";
+  scopes?: string[];
   simulated: boolean;
   configured: boolean;
   connected: boolean;

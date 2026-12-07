@@ -126,17 +126,19 @@ Objetivo: conectar em qualquer servidor MCP de dados somente leitura.
 
 Objetivo: conectar no MCP nativo do Metabase e operar de verdade.
 
-- [ ] Perfil `metabase` com OAuth (descoberta, registro dinâmico, PKCE e consentimento)
-- [ ] Rotas `POST /api/source/connect`, `GET /api/source/callback` e `POST /api/source/disconnect`
-- [ ] Tokens criptografados (AES-256-GCM) em `mcp_connections`
-- [ ] Escopos somente leitura: `agent:content:read`, `agent:query:run`, `agent:sql:run`
-- [ ] Renovação de token e reconexão quando expirar
-- [ ] Allowlist das ferramentas de leitura do Metabase
-- [ ] Suporte a `execute_sql` com `template_tag_values`
-- [ ] Suporte a `execute_query` (MBQL) e `run_saved_question` sem filtros dinâmicos
-- [ ] Instruções de uso no prompt (buscar métricas, navegar schema, aprender dialeto)
-- [ ] Diagnóstico mostrando perfil, conexão, ferramentas e escopos
+- [x] Perfil `metabase` com OAuth (descoberta, registro dinâmico, PKCE e consentimento)
+- [x] Rotas `POST /api/source/connect`, `GET /api/source/callback` e `POST /api/source/disconnect`
+- [x] Tokens criptografados (AES-256-GCM) em `mcp_connections`
+- [x] Escopos somente leitura: `agent:content:read`, `agent:query:run`, `agent:sql:run`
+- [x] Renovação de token e reconexão quando expirar
+- [x] Allowlist das ferramentas de leitura do Metabase
+- [x] Suporte a `execute_sql` com `template_tag_values`
+- [x] Suporte a `execute_query` (MBQL) e `run_saved_question` sem filtros dinâmicos
+- [x] Instruções de uso no prompt (buscar métricas, navegar schema, aprender dialeto)
+- [x] Diagnóstico mostrando perfil, conexão, ferramentas e escopos
 - [ ] Teste real contra a instância da equipe, documentado no README
+
+**Status:** implementação concluída e descoberta/registro OAuth validados contra `metabase.educa.dev.br` (URL de consentimento gerada com PKCE e escopos de leitura). Falta apenas o consentimento humano e o teste de uma dashboard com dados reais.
 
 **Aceite:** a pessoa clica em "Conectar", autentica no Metabase, pergunta, recebe uma dashboard com números reais e consegue atualizar/congelar.
 

@@ -49,6 +49,7 @@ const ConfigSchema = z
     source: z.object({
       kind: z.enum(["simulated", "mcp"]),
       profile: z.string(),
+      auth: z.enum(["none", "bearer", "oauth"]),
       configured: z.boolean(),
       connected: z.boolean(),
     }),
@@ -155,6 +156,8 @@ const SourceInfo = z
   .object({
     kind: z.enum(["simulated", "mcp"]),
     name: z.string(),
+    auth: z.enum(["none", "bearer", "oauth"]),
+    scopes: z.array(z.string()).optional(),
     simulated: z.boolean(),
     configured: z.boolean(),
     connected: z.boolean(),
@@ -257,8 +260,9 @@ api.openapi(
     summary: "Configuração visível para a tela",
     responses: { 200: { description: "Configuração pública.", content: { "application/json": { schema: ConfigSchema } } } },
   }),
-  (c) =>
-    c.json(
+  async (c) => {
+    const connected = (await dataSource.isConnected?.()) ?? true;
+    return c.json(
       {
         name: APP_NAME,
         version: APP_VERSION,
@@ -267,12 +271,14 @@ api.openapi(
         source: {
           kind: dataSource.kind,
           profile: dataSource.name,
+          auth: dataSource.auth,
           configured: dataSource.kind === "simulated" || Boolean(process.env.MCP_URL),
-          connected: dataSource.kind === "simulated" || Boolean(process.env.MCP_URL),
+          connected,
         },
       },
       200,
-    ),
+    );
+  },
 );
 
 // ---------- fonte de dados ----------
@@ -288,12 +294,31 @@ api.openapi(
     },
   }),
   async (c) => {
+    const connected = (await dataSource.isConnected?.()) ?? true;
+    if (!connected) {
+      return c.json(
+        {
+          kind: dataSource.kind,
+          name: dataSource.name,
+          auth: dataSource.auth,
+          scopes: dataSource.scopes,
+          simulated: dataSource.simulated,
+          configured: true,
+          connected: false,
+          error: dataSource.auth === "oauth" ? "Conecte-se à fonte OAuth para liberar as ferramentas." : "Fonte não conectada.",
+          tools: [],
+        },
+        200,
+      );
+    }
     const tools = await dataSource.listTools().catch(() => null);
     if (!tools) {
       return c.json(
         {
           kind: dataSource.kind,
           name: dataSource.name,
+          auth: dataSource.auth,
+          scopes: dataSource.scopes,
           simulated: dataSource.simulated,
           configured: true,
           connected: false,
@@ -313,6 +338,8 @@ api.openapi(
       {
         kind: dataSource.kind,
         name: dataSource.name,
+        auth: dataSource.auth,
+        scopes: dataSource.scopes,
         simulated: dataSource.simulated,
         configured: true,
         connected: true,
@@ -348,6 +375,58 @@ api.openapi(
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "A fonte não respondeu." }, 502);
     }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/source/connect",
+    tags: ["Fonte"],
+    summary: "Inicia o login OAuth da fonte",
+    responses: {
+      200: { description: "URL de consentimento.", content: { "application/json": { schema: z.object({ url: z.string() }) } } },
+      400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
+      502: { description: "O provedor não respondeu.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    if (!dataSource.oauth) return c.json({ error: "Esta fonte não usa OAuth." }, 400);
+    try {
+      return c.json({ url: await dataSource.oauth.start() }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível iniciar o login." }, 502);
+    }
+  },
+);
+
+api.get("/source/callback", async (c) => {
+  const code = c.req.query("code");
+  const state = c.req.query("state");
+  if (!code || !state || c.req.query("error") || !dataSource.oauth) return c.redirect("/?fonte=erro");
+  try {
+    await dataSource.oauth.finish(code, state);
+    return c.redirect("/?fonte=conectada");
+  } catch {
+    return c.redirect("/?fonte=erro");
+  }
+});
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/source/disconnect",
+    tags: ["Fonte"],
+    summary: "Desconecta a fonte OAuth",
+    responses: {
+      200: { description: "Desconectada.", content: { "application/json": { schema: OkSchema } } },
+      400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    if (!dataSource.oauth) return c.json({ error: "Esta fonte não usa OAuth." }, 400);
+    await dataSource.oauth.disconnect();
+    return c.json({ ok: true }, 200);
   },
 );
 

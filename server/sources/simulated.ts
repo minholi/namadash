@@ -129,8 +129,12 @@ async function run(sql: string, params: Record<string, unknown>, maxRows: number
 export const simulated: DataSource = {
   name: "simulated",
   kind: "simulated",
+  auth: "none",
   simulated: true,
   sql: true,
+  async isConnected() {
+    return true;
+  },
   async describe() {
     return DESCRIPTION;
   },

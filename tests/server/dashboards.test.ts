@@ -105,6 +105,7 @@ describe("publicação com fonte MCP", () => {
   const mcpSource: DataSource = {
     name: "mcp",
     kind: "mcp",
+    auth: "none",
     simulated: false,
     sql: false,
     describe: async () => "",

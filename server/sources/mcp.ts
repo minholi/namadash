@@ -1,4 +1,5 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { QueryDef } from "../schema";
@@ -10,6 +11,7 @@ import {
   type ToolInfo,
   type ToolResult,
 } from "./sql";
+import { createOAuthTransport, disconnectOAuth, finishOAuth, oauthIsConnected, startOAuth } from "./oauth";
 
 export type McpSourceConfig = {
   url: string;
@@ -22,6 +24,8 @@ export type McpSourceConfig = {
   queryTools?: string[];
   /** Nome mostrado na tela; por padrão "mcp". */
   name?: string;
+  /** Escopos OAuth pedidos ao provedor. */
+  scope?: string;
   /** Usado nos testes para entregar um cliente já conectado. */
   clientFactory?: () => Promise<Client>;
 };
@@ -175,17 +179,24 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
         };
         return c;
       }
-      if (config.auth === "oauth") {
-        throw new NotConnectedError("MCP_AUTH=oauth ainda não está disponível neste marco; use bearer ou none.");
-      }
       if (config.auth === "bearer" && !config.token) {
         throw new NotConnectedError("MCP_AUTH=bearer exige MCP_TOKEN.");
       }
-      const transport = new StreamableHTTPClientTransport(new URL(config.url), {
-        requestInit: Object.keys(headers).length ? { headers } : undefined,
-      });
+      const oauth = config.auth === "oauth" ? createOAuthTransport(config.url, config.scope) : null;
+      const transport =
+        oauth?.transport ??
+        new StreamableHTTPClientTransport(new URL(config.url), {
+          requestInit: Object.keys(headers).length ? { headers } : undefined,
+        });
       const c = new Client({ name: "namadash", version: "1.0.0" });
-      await c.connect(transport);
+      try {
+        await c.connect(transport);
+      } catch (error) {
+        if (oauth && (error instanceof UnauthorizedError || oauth.provider.authorizationUrl)) {
+          throw new NotConnectedError("Conecte-se à fonte OAuth pelo diagnóstico da fonte.");
+        }
+        throw error;
+      }
       client = c;
       c.onclose = () => {
         client = null;
@@ -227,8 +238,23 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
   const source: DataSource = {
     name: config.name ?? "mcp",
     kind: "mcp",
+    auth: config.auth,
+    scopes: config.scope ? config.scope.split(/\s+/).filter(Boolean) : undefined,
     simulated: false,
     sql: false,
+    isConnected: config.auth === "oauth" ? () => oauthIsConnected(config.url) : async () => true,
+    oauth:
+      config.auth === "oauth"
+        ? {
+            start: () => startOAuth(config.url, config.scope),
+            finish: (code, state) => finishOAuth(config.url, code, state, config.scope),
+            disconnect: async () => {
+              await source.close?.();
+              await disconnectOAuth(config.url);
+            },
+            connected: () => oauthIsConnected(config.url),
+          }
+        : undefined,
     async describe() {
       const { tools, instructions } = await discover();
       const read = tools.filter((t) => t.readOnly);

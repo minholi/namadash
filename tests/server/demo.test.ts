@@ -11,6 +11,7 @@ beforeAll(setupDb);
 const worldbank: DataSource = {
   name: "worldbank",
   kind: "mcp",
+  auth: "none",
   simulated: false,
   sql: false,
   describe: async () => "",

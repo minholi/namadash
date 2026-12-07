@@ -7,6 +7,7 @@ import { simulated, type DataSource } from "../../server/sources";
 const mcpSource: DataSource = {
   name: "mcp",
   kind: "mcp",
+  auth: "none",
   simulated: false,
   sql: false,
   describe: async () => "",

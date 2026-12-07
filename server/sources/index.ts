@@ -2,6 +2,21 @@ import { createMcpSource } from "./mcp";
 import { simulated } from "./simulated";
 import type { DataSource } from "./sql";
 
+export const METABASE_READ_TOOLS = [
+  "search",
+  "browse_data",
+  "browse_collection",
+  "get_content",
+  "get_parameter_values",
+  "glossary",
+  "learn",
+  "execute_query",
+  "execute_sql",
+  "run_saved_question",
+];
+
+export const METABASE_QUERY_TOOLS = ["execute_query", "execute_sql", "run_saved_question"];
+
 function listOf(value: string | undefined): string[] | undefined {
   const items = (value ?? "")
     .split(",")
@@ -32,21 +47,27 @@ export function createDataSource(): DataSource {
     return simulated;
   }
   const profile = (process.env.MCP_PROFILE ?? "auto").trim().toLowerCase();
+  const metabase = profile === "metabase";
   const transport = (process.env.MCP_TRANSPORT ?? "http").trim().toLowerCase();
   if (transport !== "http") {
     console.warn(`MCP_TRANSPORT="${transport}" ainda não está implementado; usando HTTP.`);
   }
-  const auth = (process.env.MCP_AUTH ?? "none").trim().toLowerCase();
-  if (!["none", "bearer", "oauth"].includes(auth)) {
-    console.warn(`MCP_AUTH="${auth}" não é válido; usando "none".`);
+  const rawAuth = (process.env.MCP_AUTH ?? (metabase ? "oauth" : "none")).trim().toLowerCase();
+  if (!["none", "bearer", "oauth"].includes(rawAuth)) {
+    console.warn(`MCP_AUTH="${rawAuth}" não é válido; usando "none".`);
+  }
+  const auth = (["none", "bearer", "oauth"].includes(rawAuth) ? rawAuth : "none") as "none" | "bearer" | "oauth";
+  if (metabase && auth !== "oauth") {
+    console.warn("O MCP do Metabase só aceita OAuth; MCP_AUTH deveria ser oauth.");
   }
   return createMcpSource({
     url,
-    auth: (["none", "bearer", "oauth"].includes(auth) ? auth : "none") as "none" | "bearer" | "oauth",
+    auth,
     token: process.env.MCP_TOKEN,
     headers: headersOf(process.env.MCP_HEADERS),
-    readTools: listOf(process.env.MCP_READ_TOOLS),
-    queryTools: listOf(process.env.MCP_QUERY_TOOLS),
+    readTools: listOf(process.env.MCP_READ_TOOLS) ?? (metabase ? METABASE_READ_TOOLS : undefined),
+    queryTools: listOf(process.env.MCP_QUERY_TOOLS) ?? (metabase ? METABASE_QUERY_TOOLS : undefined),
+    scope: process.env.MCP_SCOPES,
     name: profile === "auto" ? "mcp" : profile,
   });
 }

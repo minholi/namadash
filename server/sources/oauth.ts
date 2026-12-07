@@ -1,0 +1,159 @@
+import { randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { auth, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { decrypt, encrypt } from "../crypto";
+import { db } from "../db";
+import { mcpClients, mcpConnections } from "../schema";
+
+// OAuth do Metabase (e de qualquer MCP que use OAuth): descoberta, registro dinâmico, PKCE e
+// consentimento no navegador. Os tokens ficam criptografados em mcp_connections, uma linha por URL.
+
+const PUBLIC_URL = (process.env.PUBLIC_URL ?? "http://localhost:5173").replace(/\/$/, "");
+export const OAUTH_REDIRECT_URL = `${PUBLIC_URL}/api/source/callback`;
+
+/** Somente leitura: conteúdo, consultas e SQL nativo. Nada de escrita nem entregas. */
+export const METABASE_SCOPES = process.env.MCP_SCOPES ?? "agent:content:read agent:query:run agent:sql:run";
+
+type Saved = { tokens?: OAuthTokens; verifier?: string; state?: string };
+
+async function load(sourceUrl: string): Promise<Saved> {
+  const [row] = await db.select().from(mcpConnections).where(eq(mcpConnections.sourceUrl, sourceUrl));
+  if (!row) return {};
+  try {
+    return JSON.parse(decrypt(row.data)) as Saved;
+  } catch {
+    return {}; // chave trocada ou dado ilegível: trata como não conectado
+  }
+}
+
+async function save(sourceUrl: string, change: Partial<Saved>) {
+  const next = { ...(await load(sourceUrl)), ...change };
+  const data = encrypt(JSON.stringify(next));
+  await db
+    .insert(mcpConnections)
+    .values({ sourceUrl, data })
+    .onConflictDoUpdate({ target: mcpConnections.sourceUrl, set: { data, updatedAt: new Date() } });
+}
+
+class SourceProvider implements OAuthClientProvider {
+  authorizationUrl: URL | null = null;
+
+  constructor(
+    private readonly sourceUrl: string,
+    private readonly scope: string,
+  ) {}
+
+  get redirectUrl() {
+    return OAUTH_REDIRECT_URL;
+  }
+
+  get clientMetadata(): OAuthClientMetadata {
+    return {
+      client_name: "namadash",
+      redirect_uris: [OAUTH_REDIRECT_URL],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      ...(this.scope ? { scope: this.scope } : {}),
+    };
+  }
+
+  async state() {
+    const state = randomBytes(24).toString("hex");
+    await save(this.sourceUrl, { state });
+    return state;
+  }
+
+  async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
+    const [row] = await db.select().from(mcpClients).where(eq(mcpClients.redirectUrl, OAUTH_REDIRECT_URL));
+    if (!row) return undefined;
+    try {
+      return JSON.parse(decrypt(row.data)) as OAuthClientInformationMixed;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async saveClientInformation(info: OAuthClientInformationMixed) {
+    const data = encrypt(JSON.stringify(info));
+    await db
+      .insert(mcpClients)
+      .values({ redirectUrl: OAUTH_REDIRECT_URL, data })
+      .onConflictDoUpdate({ target: mcpClients.redirectUrl, set: { data } });
+  }
+
+  async tokens() {
+    return (await load(this.sourceUrl)).tokens;
+  }
+
+  async saveTokens(tokens: OAuthTokens) {
+    await save(this.sourceUrl, { tokens });
+  }
+
+  redirectToAuthorization(url: URL) {
+    this.authorizationUrl = url;
+  }
+
+  async saveCodeVerifier(verifier: string) {
+    await save(this.sourceUrl, { verifier });
+  }
+
+  async codeVerifier() {
+    const { verifier } = await load(this.sourceUrl);
+    if (!verifier) throw new Error("O login OAuth não foi iniciado.");
+    return verifier;
+  }
+
+  async invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery") {
+    if (scope === "all" || scope === "tokens") await save(this.sourceUrl, { tokens: undefined });
+    if (scope === "all" || scope === "verifier") await save(this.sourceUrl, { verifier: undefined });
+    if (scope === "all" || scope === "client") {
+      await db.delete(mcpClients).where(eq(mcpClients.redirectUrl, OAUTH_REDIRECT_URL));
+    }
+  }
+}
+
+/** Inicia o consentimento e devolve a URL para a qual o navegador deve ir. */
+export async function startOAuth(sourceUrl: string, scope = METABASE_SCOPES): Promise<string> {
+  const provider = new SourceProvider(sourceUrl, scope);
+  let result: Awaited<ReturnType<typeof auth>>;
+  try {
+    result = await auth(provider, { serverUrl: sourceUrl, scope });
+  } catch (e) {
+    // O SDK pode sinalizar "precisa de autorização" via exceção, mas já deixou a URL pronta.
+    if (provider.authorizationUrl) return provider.authorizationUrl.toString();
+    throw e;
+  }
+  if (result === "AUTHORIZED") throw new Error("A fonte já está conectada.");
+  if (!provider.authorizationUrl) throw new Error("O servidor OAuth não devolveu a página de login.");
+  return provider.authorizationUrl.toString();
+}
+
+/** Conclui o consentimento quando o navegador volta com code + state. */
+export async function finishOAuth(sourceUrl: string, code: string, state: string, scope = METABASE_SCOPES): Promise<void> {
+  const saved = await load(sourceUrl);
+  if (!saved.state || saved.state !== state) throw new Error("Pedido de login inválido ou vencido. Tente conectar de novo.");
+  const provider = new SourceProvider(sourceUrl, scope);
+  const result = await auth(provider, { serverUrl: sourceUrl, authorizationCode: code, scope });
+  if (result !== "AUTHORIZED") throw new Error("O login OAuth não foi concluído.");
+  await save(sourceUrl, { state: undefined, verifier: undefined });
+}
+
+/** Transporte HTTP já com o provedor OAuth que lê/renova os tokens guardados. */
+export function createOAuthTransport(sourceUrl: string, scope = METABASE_SCOPES) {
+  const provider = new SourceProvider(sourceUrl, scope);
+  return {
+    provider,
+    transport: new StreamableHTTPClientTransport(new URL(sourceUrl), { authProvider: provider }),
+  };
+}
+
+export async function oauthIsConnected(sourceUrl: string): Promise<boolean> {
+  return Boolean((await load(sourceUrl)).tokens);
+}
+
+export async function disconnectOAuth(sourceUrl: string): Promise<void> {
+  await db.delete(mcpConnections).where(eq(mcpConnections.sourceUrl, sourceUrl));
+}

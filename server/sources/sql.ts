@@ -27,14 +27,30 @@ export type ToolInfo = {
   queryCapable: boolean;
 };
 
+export type OAuthHandlers = {
+  /** Devolve a URL de consentimento do provedor. */
+  start(): Promise<string>;
+  finish(code: string, state: string): Promise<void>;
+  disconnect(): Promise<void>;
+  connected(): Promise<boolean>;
+};
+
 export interface DataSource {
   /** Identificador curto guardado com a dashboard ("simulated", "mcp"). */
   name: string;
   kind: "simulated" | "mcp";
+  /** Como a fonte se autentica; a tela usa para mostrar "Conectar". */
+  auth: "none" | "bearer" | "oauth";
   /** Verdadeiro enquanto os números são fictícios. A tela mostra um aviso. */
   simulated: boolean;
   /** True quando a fonte aceita QueryDef com tool "sql" (a fonte simulada aceita). */
   sql: boolean;
+  /** Se a fonte está pronta para consultar (OAuth conectado, por exemplo). */
+  isConnected?(): Promise<boolean>;
+  /** Ações de OAuth quando auth === "oauth". */
+  oauth?: OAuthHandlers;
+  /** Escopos OAuth pedidos (para o diagnóstico). */
+  scopes?: string[];
   /** Texto para o prompt do modelo descrevendo o que pode ser consultado. */
   describe(): Promise<string>;
   /** Ferramentas descobertas, com classificação de leitura e de consulta. */

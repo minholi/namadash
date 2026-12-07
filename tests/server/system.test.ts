@@ -38,12 +38,13 @@ describe("rotas de sistema", () => {
       name: string;
       demo: boolean;
       database: string;
-      source: { kind: string; connected: boolean };
+      source: { kind: string; auth: string; connected: boolean };
     };
     expect(body.name).toBe("namadash");
     expect(typeof body.demo).toBe("boolean");
     expect(body.database).toBe("pglite");
     expect(body.source.kind).toBe("simulated");
+    expect(body.source.auth).toBe("none");
     expect(body.source.connected).toBe(true);
   });
 
@@ -69,8 +70,9 @@ describe("rotas de sistema", () => {
   it("mostra a fonte simulada e as ferramentas descobertas", async () => {
     const res = await app.request("/api/source");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { kind: string; connected: boolean; tools: { name: string; readOnly: boolean }[] };
+    const body = (await res.json()) as { kind: string; auth: string; connected: boolean; tools: { name: string; readOnly: boolean }[] };
     expect(body.kind).toBe("simulated");
+    expect(body.auth).toBe("none");
     expect(body.connected).toBe(true);
     expect(body.tools.map((t) => t.name)).toContain("run_query");
     expect(body.tools.every((t) => t.readOnly)).toBe(true);
@@ -80,5 +82,16 @@ describe("rotas de sistema", () => {
     const res = await app.request("/api/source/probe", { method: "POST" });
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ ok: true, tools: 2 });
+  });
+
+  it("não oferece OAuth para a fonte simulada", async () => {
+    expect((await app.request("/api/source/connect", { method: "POST" })).status).toBe(400);
+    expect((await app.request("/api/source/disconnect", { method: "POST" })).status).toBe(400);
+  });
+
+  it("volta ao app quando o callback OAuth não tem o que concluir", async () => {
+    const res = await app.request("/api/source/callback");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/?fonte=erro");
   });
 });

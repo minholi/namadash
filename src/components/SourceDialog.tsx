@@ -12,8 +12,37 @@ export function SourceDialog({ onClose }: { onClose: () => void }) {
   const titleId = useId();
   const dialogRef = useModalDialog(() => onClose());
   const [probing, setProbing] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [probe, setProbe] = useState<{ ok: boolean; message: string } | null>(null);
   const source = useQuery({ queryKey: ["source"], queryFn: () => api<SourceInfo>("/api/source"), retry: false });
+
+  async function connect() {
+    setConnecting(true);
+    setProbe(null);
+    try {
+      const { url } = await api<{ url: string }>("/api/source/connect", { method: "POST" });
+      window.location.href = url;
+    } catch (e) {
+      setProbe({ ok: false, message: (e as Error).message });
+      setConnecting(false);
+    }
+  }
+
+  async function disconnect() {
+    setDisconnecting(true);
+    setProbe(null);
+    try {
+      await api("/api/source/disconnect", { method: "POST" });
+      await queryClient.invalidateQueries({ queryKey: ["source"] });
+      await queryClient.invalidateQueries({ queryKey: ["config"] });
+      setProbe({ ok: true, message: "Fonte desconectada." });
+    } catch (e) {
+      setProbe({ ok: false, message: (e as Error).message });
+    } finally {
+      setDisconnecting(false);
+    }
+  }
 
   async function testConnection() {
     setProbing(true);
@@ -82,6 +111,12 @@ export function SourceDialog({ onClose }: { onClose: () => void }) {
                 </span>
               </div>
 
+              {data.scopes?.length ? (
+                <p className="text-xs text-muted-foreground">
+                  Escopos: <code className="font-medium text-foreground">{data.scopes.join(" · ")}</code>
+                </p>
+              ) : null}
+
               {data.error && (
                 <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 text-sm text-primary" role="alert">
                   {data.error}
@@ -110,7 +145,19 @@ export function SourceDialog({ onClose }: { onClose: () => void }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <Button variant="outline" size="sm" onClick={testConnection} disabled={probing}>
+                {data.auth === "oauth" && !data.connected && (
+                  <Button size="sm" onClick={connect} disabled={connecting}>
+                    {connecting ? <Loader2 className="animate-spin" /> : <Wifi />}
+                    Conectar
+                  </Button>
+                )}
+                {data.auth === "oauth" && data.connected && (
+                  <Button variant="outline" size="sm" onClick={disconnect} disabled={disconnecting}>
+                    {disconnecting ? <Loader2 className="animate-spin" /> : <WifiOff />}
+                    Desconectar
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" onClick={testConnection} disabled={probing || !data.connected}>
                   {probing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                   Testar conexão
                 </Button>
