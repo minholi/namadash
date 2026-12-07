@@ -255,7 +255,7 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
             finish: (code, state) => finishOAuth(config.url, config.redirectUrl ?? LEGACY_OAUTH_REDIRECT_URL, code, state, config.scope),
             disconnect: async () => {
               await source.close?.();
-              await disconnectOAuth(config.url);
+              await disconnectOAuth(config.url, config.redirectUrl ?? LEGACY_OAUTH_REDIRECT_URL);
             },
             connected: () => oauthIsConnected(config.url),
           }

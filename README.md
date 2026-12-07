@@ -76,6 +76,8 @@ Ou adicionar direto em **Fontes → Adicionar fonte**, com perfil Metabase e aut
 
 Os tokens OAuth ficam criptografados em `mcp_connections`, uma conexão por URL de fonte. Se o acesso expirar e não puder ser renovado, a tela mostra "sem conexão" e basta conectar de novo. No desenvolvimento, se `MCP_TOKEN_KEY` não estiver definida, uma chave é criada em `.data/mcp-token.key`.
 
+Se a conexão falhar, a tela mostra o motivo devolvido pelo provedor. **Desconectar** apaga os tokens, os logins pendentes e o registro dinâmico do cliente OAuth; a próxima conexão registra o cliente de novo e começa do zero. Vários logins pendentes podem coexistir, então abrir o consentimento em mais de uma aba não invalida o primeiro.
+
 **Validado contra a instância da equipe:** o consentimento OAuth foi concluído e uma dashboard real do CRM da UNIPAR foi publicada e atualizada pelo app (inscrições e matrículas da semana), sem expor SQL ou token ao navegador.
 
 Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.

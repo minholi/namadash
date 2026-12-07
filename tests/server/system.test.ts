@@ -92,6 +92,6 @@ describe("rotas de sistema", () => {
   it("volta ao app quando o callback OAuth não tem o que concluir", async () => {
     const res = await app.request("/api/source/callback");
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/?fonte=erro");
+    expect(res.headers.get("location")).toContain("/?fonte=erro&motivo=");
   });
 });

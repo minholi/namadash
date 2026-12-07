@@ -104,14 +104,20 @@ export default function App() {
   }, [activeId, loadConversation]);
 
   useEffect(() => {
-    const result = new URLSearchParams(window.location.search).get("fonte");
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("fonte");
     if (!result) return;
-    setNotice(result === "conectada" ? "Fonte conectada." : "Não foi possível conectar a fonte.");
-    if (result === "conectada") {
-      void queryClient.invalidateQueries({ queryKey: ["config"] });
-      void queryClient.invalidateQueries({ queryKey: ["source"] });
-      void queryClient.invalidateQueries({ queryKey: ["sources"] });
-    }
+    const reason = params.get("motivo");
+    setNotice(
+      result === "conectada"
+        ? "Fonte conectada."
+        : reason
+          ? `Não foi possível conectar: ${reason}`
+          : "Não foi possível conectar a fonte.",
+    );
+    void queryClient.invalidateQueries({ queryKey: ["config"] });
+    void queryClient.invalidateQueries({ queryKey: ["source"] });
+    void queryClient.invalidateQueries({ queryKey: ["sources"] });
     window.history.replaceState(null, "", window.location.pathname);
   }, [queryClient]);
 

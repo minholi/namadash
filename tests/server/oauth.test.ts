@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { decrypt, encrypt } from "../../server/crypto";
-import { migrateDb } from "../../server/db";
+import { db, migrateDb } from "../../server/db";
+import { mcpClients } from "../../server/schema";
+import { eq } from "drizzle-orm";
 import { LEGACY_OAUTH_REDIRECT_URL, disconnectOAuth, finishOAuth, oauthIsConnected, oauthRedirectUrl } from "../../server/sources/oauth";
 
 beforeAll(async () => {
@@ -28,6 +30,15 @@ describe("OAuth", () => {
     const url = "https://metabase.example.com/api/metabase-mcp";
     expect(await oauthIsConnected(url)).toBe(false);
     await expect(disconnectOAuth(url)).resolves.toBeUndefined();
+  });
+
+  it("esquece o registro do cliente ao desconectar, para reconectar do zero", async () => {
+    const url = "https://reconnect.example.com/mcp";
+    const redirect = oauthRedirectUrl("00000000-0000-4000-8000-000000000009");
+    await db.insert(mcpClients).values({ redirectUrl: redirect, data: encrypt(JSON.stringify({ client_id: "cliente-antigo" })) });
+    await disconnectOAuth(url, redirect);
+    const rows = await db.select().from(mcpClients).where(eq(mcpClients.redirectUrl, redirect));
+    expect(rows).toHaveLength(0);
   });
 
   it("recusa callback com state inválido antes de falar com o provedor", async () => {

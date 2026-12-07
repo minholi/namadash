@@ -14,6 +14,7 @@ import { currentUser } from "./auth";
 import { db } from "./db";
 import { createDictionary, deleteDictionary, getDictionary, listDictionaries, updateDictionary, type DictionaryMeta } from "./dictionaries";
 import { healthState } from "./health";
+import { logger } from "./logger";
 import { APP_NAME, APP_VERSION } from "./meta";
 import { conversations, dashboardSnapshots, dashboards, dataSources, messages, SIMULATED_SOURCE_ID } from "./schema";
 import {
@@ -25,6 +26,7 @@ import {
   encodeSecret,
   getSource,
   listSourceRows,
+  redirectUrlFor,
   sourceRowById,
   type DataSource,
   type SourceRow,
@@ -430,6 +432,11 @@ async function legacySourceRow(): Promise<SourceRow | null> {
   return rows.find((r) => r.origin === "env" && r.enabled) ?? rows.find((r) => r.origin === "env") ?? (await defaultSourceRow());
 }
 
+function sourceErrorRedirect(reason?: string | null) {
+  const text = (reason || "Login cancelado ou inválido.").slice(0, 200);
+  return `/?fonte=erro&motivo=${encodeURIComponent(text)}`;
+}
+
 async function sourceForOAuth(id: string) {
   const row = await sourceRowById(id);
   if (!row) return { row: null, source: null, error: "Fonte não encontrada." };
@@ -581,15 +588,18 @@ api.openapi(
 api.get("/source/callback", async (c) => {
   const code = c.req.query("code");
   const state = c.req.query("state");
+  const oauthError = c.req.query("error_description") ?? c.req.query("error");
   const row = await legacySourceRow();
-  if (!code || !state || c.req.query("error") || !row) return c.redirect("/?fonte=erro");
+  if (!code || !state || oauthError || !row) return c.redirect(sourceErrorRedirect(oauthError));
   try {
     const source = await getSource(row.id);
-    if (!source.oauth) return c.redirect("/?fonte=erro");
+    if (!source.oauth) return c.redirect(sourceErrorRedirect("Esta fonte não usa OAuth."));
     await source.oauth.finish(code, state);
     return c.redirect("/?fonte=conectada");
-  } catch {
-    return c.redirect("/?fonte=erro");
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Falha ao concluir o login.";
+    logger.warn({ sourceId: row.id, message }, "falha no callback OAuth");
+    return c.redirect(sourceErrorRedirect(message));
   }
 });
 
@@ -770,7 +780,7 @@ api.openapi(
     const [dash] = await db.select({ id: dashboards.id }).from(dashboards).where(eq(dashboards.sourceId, row.id)).limit(1);
     if (dash) return c.json({ error: "Há dashboards usando esta fonte. Desative-a em vez de excluir." }, 409);
     await closeSource(row.id);
-    if (row.url) await disconnectOAuth(row.url);
+    if (row.url) await disconnectOAuth(row.url, redirectUrlFor(row));
     await db.delete(dataSources).where(eq(dataSources.id, row.id));
     return c.json({ ok: true }, 200);
   },
@@ -828,14 +838,17 @@ api.openapi(
 api.get("/sources/:id/oauth/callback", async (c) => {
   const code = c.req.query("code");
   const state = c.req.query("state");
-  if (!code || !state || c.req.query("error")) return c.redirect("/?fonte=erro");
-  const { source } = await sourceForOAuth(c.req.param("id"));
-  if (!source?.oauth) return c.redirect("/?fonte=erro");
+  const oauthError = c.req.query("error_description") ?? c.req.query("error");
+  if (!code || !state || oauthError) return c.redirect(sourceErrorRedirect(oauthError));
+  const { source, error } = await sourceForOAuth(c.req.param("id"));
+  if (!source?.oauth) return c.redirect(sourceErrorRedirect(error));
   try {
     await source.oauth.finish(code, state);
     return c.redirect("/?fonte=conectada");
-  } catch {
-    return c.redirect("/?fonte=erro");
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Falha ao concluir o login.";
+    logger.warn({ sourceId: c.req.param("id"), message }, "falha no callback OAuth");
+    return c.redirect(sourceErrorRedirect(message));
   }
 });
 

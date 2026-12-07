@@ -6,6 +6,7 @@ export {
   decodeSecret,
   defaultsFor,
   encodeSecret,
+  redirectUrlFor,
   sourceFromRow,
 } from "./config";
 export type { NewSource, SourceRow, SourceSecret } from "./config";

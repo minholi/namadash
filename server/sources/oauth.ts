@@ -19,7 +19,14 @@ export function oauthRedirectUrl(sourceId: string) {
 /** Somente leitura: conteúdo, consultas e SQL nativo. Nada de escrita nem entregas. */
 export const METABASE_SCOPES = process.env.MCP_SCOPES ?? "agent:content:read agent:query:run agent:sql:run";
 
-type Saved = { tokens?: OAuthTokens; verifier?: string; state?: string };
+type Saved = {
+  tokens?: OAuthTokens;
+  /** Compatibilidade com o formato antigo de um único login pendente. */
+  verifier?: string;
+  state?: string;
+  /** Logins pendentes por state; permite reconectar em outra aba sem invalidar a primeira. */
+  pending?: Record<string, string>;
+};
 
 async function load(sourceUrl: string): Promise<Saved> {
   const [row] = await db.select().from(mcpConnections).where(eq(mcpConnections.sourceUrl, sourceUrl));
@@ -42,6 +49,9 @@ async function save(sourceUrl: string, change: Partial<Saved>) {
 
 class SourceProvider implements OAuthClientProvider {
   authorizationUrl: URL | null = null;
+  private lastState: string | null = null;
+  private callbackState: string | null = null;
+  private verifierOverride: string | null = null;
 
   constructor(
     private readonly sourceUrl: string,
@@ -66,8 +76,19 @@ class SourceProvider implements OAuthClientProvider {
 
   async state() {
     const state = randomBytes(24).toString("hex");
-    await save(this.sourceUrl, { state });
+    this.lastState = state;
+    const saved = await load(this.sourceUrl);
+    const pending = { ...(saved.pending ?? {}), [state]: "" };
+    const keys = Object.keys(pending);
+    while (keys.length > 10) delete pending[keys.shift()!];
+    await save(this.sourceUrl, { pending });
     return state;
+  }
+
+  /** O callback sabe qual state voltou; o verifier correspondente fica isolado por login. */
+  useCallbackState(state: string, verifier: string) {
+    this.callbackState = state;
+    this.verifierOverride = verifier;
   }
 
   async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
@@ -101,18 +122,26 @@ class SourceProvider implements OAuthClientProvider {
   }
 
   async saveCodeVerifier(verifier: string) {
-    await save(this.sourceUrl, { verifier });
+    if (this.lastState) {
+      const saved = await load(this.sourceUrl);
+      const pending = { ...(saved.pending ?? {}), [this.lastState]: verifier };
+      await save(this.sourceUrl, { pending });
+    } else {
+      await save(this.sourceUrl, { verifier });
+    }
   }
 
   async codeVerifier() {
-    const { verifier } = await load(this.sourceUrl);
-    if (!verifier) throw new Error("O login OAuth não foi iniciado.");
-    return verifier;
+    if (this.verifierOverride) return this.verifierOverride;
+    const saved = await load(this.sourceUrl);
+    if (this.callbackState && saved.pending?.[this.callbackState]) return saved.pending[this.callbackState];
+    if (saved.verifier) return saved.verifier;
+    throw new Error("O login OAuth não foi iniciado.");
   }
 
   async invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery") {
     if (scope === "all" || scope === "tokens") await save(this.sourceUrl, { tokens: undefined });
-    if (scope === "all" || scope === "verifier") await save(this.sourceUrl, { verifier: undefined });
+    if (scope === "all" || scope === "verifier") await save(this.sourceUrl, { verifier: undefined, state: undefined, pending: undefined });
     if (scope === "all" || scope === "client") {
       await db.delete(mcpClients).where(eq(mcpClients.redirectUrl, this.redirectUrlValue));
     }
@@ -138,11 +167,19 @@ export async function startOAuth(sourceUrl: string, redirectUrl: string, scope =
 /** Conclui o consentimento quando o navegador volta com code + state. */
 export async function finishOAuth(sourceUrl: string, redirectUrl: string, code: string, state: string, scope = METABASE_SCOPES): Promise<void> {
   const saved = await load(sourceUrl);
-  if (!saved.state || saved.state !== state) throw new Error("Pedido de login inválido ou vencido. Tente conectar de novo.");
+  const verifier = saved.pending?.[state] ?? (saved.state === state ? saved.verifier : undefined);
+  if (!verifier) throw new Error("Pedido de login inválido ou vencido. Tente conectar de novo.");
   const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
+  provider.useCallbackState(state, verifier);
   const result = await auth(provider, { serverUrl: sourceUrl, authorizationCode: code, scope });
   if (result !== "AUTHORIZED") throw new Error("O login OAuth não foi concluído.");
-  await save(sourceUrl, { state: undefined, verifier: undefined });
+  const pending = { ...(saved.pending ?? {}) };
+  delete pending[state];
+  await save(sourceUrl, {
+    pending: Object.keys(pending).length ? pending : undefined,
+    state: undefined,
+    verifier: undefined,
+  });
 }
 
 /** Transporte HTTP já com o provedor OAuth que lê/renova os tokens guardados. */
@@ -158,6 +195,12 @@ export async function oauthIsConnected(sourceUrl: string): Promise<boolean> {
   return Boolean((await load(sourceUrl)).tokens);
 }
 
-export async function disconnectOAuth(sourceUrl: string): Promise<void> {
+export async function disconnectOAuth(sourceUrl: string, redirectUrl?: string): Promise<void> {
   await db.delete(mcpConnections).where(eq(mcpConnections.sourceUrl, sourceUrl));
+  if (redirectUrl) await forgetOAuthClient(redirectUrl);
+}
+
+/** Esquece o registro dinâmico do cliente; o próximo login registra de novo. */
+export async function forgetOAuthClient(redirectUrl: string): Promise<void> {
+  await db.delete(mcpClients).where(eq(mcpClients.redirectUrl, redirectUrl));
 }
