@@ -2,7 +2,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import OpenAI from "openai";
 import { CATALOG_INSTRUCTIONS } from "./catalogo";
 import { demoDashboardFor, type Demo } from "./demo";
-import { dataSource } from "./sources";
+import { dataSource, NotConnectedError } from "./sources";
 import type { DataSource } from "./sources";
 import { publishDashboard } from "./dashboards";
 import { db } from "./db";
@@ -352,13 +352,14 @@ export async function chatTurn(conversationId: string, userId: string, userText:
     // Nunca mostrar erro bruto do provedor (pode carregar detalhes do pedido): registra e mostra algo simples.
     console.error("Erro na conversa:", e instanceof Error ? e.message : e);
     const text = e instanceof Error ? e.message : "";
-    const sourceProblem = source.kind === "mcp" && /mcp|streamable|connect|fetch|econn|unauthorized|401|403/i.test(text);
-    emit({
-      type: "error",
-      message: sourceProblem
-        ? "Não consegui conectar à fonte de dados. Abra o diagnóstico da fonte e teste a conexão."
-        : "Não consegui falar com a IA agora. Tente de novo em instantes.",
-    });
+    const sourceProblem =
+      source.kind === "mcp" && (e instanceof NotConnectedError || /mcp|streamable|connect|fetch|econn|unauthorized|401|403|oauth|fonte/i.test(text));
+    const message = sourceProblem
+      ? "Não consegui conectar à fonte de dados. Abra o diagnóstico da fonte, confirme a conexão e tente de novo."
+      : "Não consegui falar com a IA agora. Tente de novo em instantes.";
+    // A mensagem de erro também precisa ficar salva; senão a conversa mostra "(sem resposta)".
+    reply = reply.trim() ? `${reply.trim()}\n\n${message}` : message;
+    emit({ type: "error", message });
   } finally {
     await db.update(messages).set({ content: reply.trim() || "(sem resposta)" }).where(eq(messages.id, assistantRow.id));
     await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, conversationId));

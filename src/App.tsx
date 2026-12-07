@@ -215,7 +215,9 @@ export default function App() {
             setReloadKey((k) => k + 1);
             setTab("dashboard");
           } else if (e.type === "error") {
-            setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content || e.message } : x)));
+            setMessages((m) =>
+              m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content ? `${x.content}\n\n${e.message}` : e.message } : x)),
+            );
           }
         });
       } catch (err) {
