@@ -118,7 +118,9 @@ const Stat = createComponentImplementation(StatApi, ({ props }) => {
     : [];
   return (
     <div className="dash-card flex h-full min-w-[9rem] flex-1 flex-col p-4">
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{String(props.label ?? "")}</div>
+      <div className="line-clamp-2 min-h-[2.4em] text-balance text-[11px] font-medium uppercase leading-snug tracking-wider text-muted-foreground" title={String(props.label ?? "")}>
+        {String(props.label ?? "")}
+      </div>
       <div className={`mt-1.5 whitespace-nowrap font-semibold tabular-nums tracking-tight text-foreground ${size}`}>{value}</div>
       {delta !== null && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">

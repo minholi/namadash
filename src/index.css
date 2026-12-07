@@ -231,6 +231,18 @@ a2ui-basic-row {
   gap: 1rem;
 }
 
+/* Fileiras de cards viram uma grade: todos os cards da mesma linha ficam com a mesma largura.
+   Sem isso, o terceiro indicador desce sozinho e fica com uma largura diferente dos outros. */
+.dashboard-canvas a2ui-basic-row:has(> a2ui-card) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: stretch;
+}
+
+.dashboard-canvas a2ui-basic-row:has(> a2ui-card) > * {
+  min-inline-size: 0;
+}
+
 .dashboard-canvas {
   container: dashboard / inline-size;
   font-variant-numeric: tabular-nums;
@@ -240,6 +252,10 @@ a2ui-basic-row {
   .dashboard-canvas a2ui-basic-row {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .dashboard-canvas a2ui-basic-row:has(> a2ui-card) {
+    grid-template-columns: 1fr;
   }
 
   .dashboard-canvas a2ui-basic-row > * {
