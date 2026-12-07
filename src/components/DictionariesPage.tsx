@@ -277,27 +277,29 @@ export function DictionariesPage() {
           )}
           <ul className="space-y-1">
             {items.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} className="flex items-start gap-1">
                 <button
                   type="button"
                   onClick={() => void open(item)}
                   className={cn(
-                    "w-full rounded-xl border px-3 py-2 text-left transition-colors",
+                    "min-w-0 flex-1 rounded-xl border px-3 py-2 text-left transition-colors",
                     draft?.id === item.id ? "border-primary/40 bg-primary/5" : "border-transparent hover:bg-muted",
                   )}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <span className={cn("truncate text-sm font-medium", !item.active && "text-muted-foreground line-through")}>{item.title}</span>
-                    {item.active ? (
-                      <Check className="ml-auto size-3.5 shrink-0 text-secondary" />
-                    ) : (
-                      <X className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                  </span>
+                  <span className={cn("block truncate text-sm font-medium", !item.active && "text-muted-foreground line-through")}>{item.title}</span>
                   <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                     {item.scope ? `${item.scope} · ` : ""}
                     {Math.round(item.size / 1000)} mil caracteres
                   </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggle(item)}
+                  className="mt-1 rounded-lg p-1.5 hover:bg-muted"
+                  title={item.active ? "Desativar na IA" : "Ativar na IA"}
+                  aria-label={item.active ? `Desativar ${item.title}` : `Ativar ${item.title}`}
+                >
+                  {item.active ? <Check className="size-3.5 text-secondary" /> : <X className="size-3.5 text-muted-foreground" />}
                 </button>
               </li>
             ))}
