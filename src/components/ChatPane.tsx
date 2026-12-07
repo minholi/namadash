@@ -86,7 +86,6 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
         {messages.map((m, idx) => {
           // The answer being written right now: it carries the "typing" dots and, when there is one, the current step.
           const working = busy && m.role === "assistant" && idx === messages.length - 1;
-          const step = working && status && status !== "Pensando…" ? status : null;
           const deletable = canWrite && !busy && SAVED_ID.test(m.id);
           const remove = deletable && (
             <button
@@ -102,38 +101,42 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
           return (
           <div key={m.id} className={cn("group flex items-end gap-1", m.role === "user" ? "justify-end" : "justify-start")}>
             {m.role === "user" && remove}
-            <div
-              className={cn(
-                "min-w-0 max-w-[88%] px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]",
-                m.role === "user"
-                  ? "rounded-2xl rounded-br-md bg-primary text-primary-foreground shadow-sm"
-                  : "rounded-2xl rounded-bl-md border border-border/70 bg-card shadow-sm",
+            <div className={cn("flex min-w-0 max-w-[88%] flex-col gap-1", m.role === "user" ? "items-end" : "items-start")}>
+              <div
+                className={cn(
+                  "min-w-0 px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]",
+                  m.role === "user"
+                    ? "rounded-2xl rounded-br-md bg-primary text-primary-foreground shadow-sm"
+                    : "rounded-2xl rounded-bl-md border border-border/70 bg-card shadow-sm",
+                )}
+              >
+                {m.content ? <Text text={m.content} /> : !working && <span className="text-muted-foreground">…</span>}
+                {working && !m.content && (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <TypingDots />
+                  </div>
+                )}
+                {m.role === "assistant" &&
+                  dashboards
+                    .filter((d) => d.messageId === m.id)
+                    .map((d) => (
+                      <button
+                        key={d.id}
+                        onClick={() => onOpenDashboard(d.id)}
+                        className={cn(
+                          "mt-2.5 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors hover:bg-muted",
+                          d.id === activeDashboardId ? "border-secondary/60 bg-secondary/10 text-secondary" : "border-border text-foreground",
+                        )}
+                      >
+                        <BarChart3 className="size-3.5 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                        <ChevronRight className="size-3.5 shrink-0 opacity-60" />
+                      </button>
+                    ))}
+              </div>
+              {working && status && (
+                <p className="px-1 text-xs text-muted-foreground">{status}</p>
               )}
-            >
-              {m.content ? <Text text={m.content} /> : !working && <span className="text-muted-foreground">…</span>}
-              {working && (!m.content || step) && (
-                <div className={cn("flex items-center gap-2 text-xs text-muted-foreground", m.content && "mt-2")}>
-                  <TypingDots />
-                  {step}
-                </div>
-              )}
-              {m.role === "assistant" &&
-                dashboards
-                  .filter((d) => d.messageId === m.id)
-                  .map((d) => (
-                    <button
-                      key={d.id}
-                      onClick={() => onOpenDashboard(d.id)}
-                      className={cn(
-                        "mt-2.5 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors hover:bg-muted",
-                        d.id === activeDashboardId ? "border-secondary/60 bg-secondary/10 text-secondary" : "border-border text-foreground",
-                      )}
-                    >
-                      <BarChart3 className="size-3.5 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">{d.title}</span>
-                      <ChevronRight className="size-3.5 shrink-0 opacity-60" />
-                    </button>
-                  ))}
             </div>
             {m.role === "assistant" && remove}
           </div>
