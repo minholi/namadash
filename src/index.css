@@ -4,6 +4,8 @@
 
 @layer base {
   :root {
+    color-scheme: light dark;
+    accent-color: hsl(var(--primary));
     --background: 220 20% 97%;
     --foreground: 224 25% 12%;
     --card: 0 0% 100%;
@@ -39,6 +41,17 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-size-adjust: from-font;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   ::selection {
@@ -66,7 +79,7 @@
   --a2ui-color-on-input: #12162a;
   --a2ui-text-color-text: #12162a;
   --a2ui-text-caption-color: #5b6478;
-  --a2ui-font-family-title: Inter, ui-sans-serif, system-ui, sans-serif;
+  --a2ui-font-family-title: Poppins, ui-sans-serif, system-ui, sans-serif;
 }
 
 .dark {
@@ -128,6 +141,49 @@ a2ui-basic-row {
 
 .dashboard-canvas a2ui-basic-row {
   gap: 1rem;
+}
+
+.dashboard-canvas {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Diálogos nativos: o navegador cuida de foco, top layer, Esc e gesto de voltar. */
+dialog.namadash-dialog {
+  width: 100%;
+  max-width: min(100% - 2rem, 42rem);
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: hsl(var(--foreground));
+  overflow: visible;
+}
+
+dialog.namadash-dialog-sm {
+  max-width: min(100% - 2rem, 24rem);
+}
+
+dialog.namadash-dialog::backdrop {
+  background: hsl(var(--foreground) / 0.4);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.namadash-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.table-wrapper {
+  container-type: inline-size;
+}
+
+.table-wrapper thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: hsl(var(--card));
 }
 
 @media (prefers-reduced-motion: reduce) {

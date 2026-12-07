@@ -71,6 +71,7 @@ O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `
 - Fonte simulada com schema `demo` (pedidos, leads e metas) e modo demonstração sem chave de IA.
 - **Dashboard de exemplo com dados do Banco Mundial** (PIB per capita), criada pelo botão "Criar dashboard de exemplo" ou pelo modo demonstração.
 - **Fonte MCP genérica**: descoberta de ferramentas, allowlist somente leitura, consultas de dashboard com replay, normalização de resultados e diagnóstico na tela.
-- Interface responsiva com tema claro/escuro.
+- Interface responsiva com tema claro/escuro (sistema, claro, escuro) e diálogos nativos acessíveis.
+- Tipografia Poppins self-hosted, com fallback estável e números tabulares nos indicadores.
 
 O perfil específico do Metabase (OAuth e ferramentas nativas) entra no M3. Veja o `TODO.md` e as regras no `AGENTS.md`.

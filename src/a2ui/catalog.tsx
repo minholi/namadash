@@ -425,14 +425,25 @@ const DataTable = createComponentImplementation(DataTableApi, ({ props }) => {
                 aria-label="Buscar na tabela"
               />
             )}
-            <div className="overflow-x-auto">
+            <div
+              className="table-wrapper overflow-x-auto"
+              role="region"
+              tabIndex={0}
+              aria-label={props.title ? `Tabela: ${props.title}` : "Tabela de dados"}
+            >
               <table className="w-full text-sm">
+                <caption className="sr-only">{props.title ?? "Tabela de dados"}</caption>
                 <thead>
                   <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
                     {props.columns.map((c) => {
                       const active = sort?.key === c.key;
                       return (
-                        <th key={c.key} className={`whitespace-nowrap px-2.5 py-2 font-medium ${alignClass(alignOf(c))}`} aria-sort={active ? (sort!.dir === 1 ? "ascending" : "descending") : undefined}>
+                        <th
+                          key={c.key}
+                          scope="col"
+                          className={`whitespace-nowrap px-2.5 py-2 font-medium ${alignClass(alignOf(c))}`}
+                          aria-sort={active ? (sort!.dir === 1 ? "ascending" : "descending") : undefined}
+                        >
                           {sortable ? (
                             <button
                               type="button"

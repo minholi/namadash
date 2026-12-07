@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
+import { BarChart3, Database, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { ChatPane } from "@/components/ChatPane";
@@ -11,7 +11,7 @@ import { SourceDialog } from "@/components/SourceDialog";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
-import { setTheme, useTheme } from "@/lib/theme";
+import { cycleTheme, useTheme, useThemePreference } from "@/lib/theme";
 import type { AppConfig, ChatMessage, Conversation, ConversationSummary, Me } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -41,13 +41,25 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [creatingDemo, setCreatingDemo] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const wasBusy = useRef(false);
   const [confirm, confirmDialog] = useConfirm();
   const theme = useTheme();
+  const preference = useThemePreference();
 
   useEffect(() => {
     localStorage.setItem("namadash:lista", listOpen ? "aberta" : "fechada");
     localStorage.setItem("namadash:chat", chatOpen ? "aberto" : "fechado");
   }, [listOpen, chatOpen]);
+
+  // A região viva fica fora das abas: no celular, a resposta continua sendo anunciada mesmo com a dashboard aberta.
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      const last = [...messages].reverse().find((m) => m.role === "assistant" && m.content.trim());
+      if (last) setAnnouncement(last.content);
+    }
+    wasBusy.current = busy;
+  }, [busy, messages]);
 
   const activeRef = useRef(activeId);
   activeRef.current = activeId;
@@ -318,11 +330,23 @@ export default function App() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            aria-label={theme === "dark" ? "Mudar para o modo claro" : "Mudar para o modo escuro"}
-            title={theme === "dark" ? "Modo claro" : "Modo escuro"}
+            onClick={cycleTheme}
+            aria-label={
+              preference === "system"
+                ? "Tema do sistema; clique para usar o tema claro"
+                : preference === "light"
+                  ? "Tema claro; clique para usar o tema escuro"
+                  : "Tema escuro; clique para seguir o sistema"
+            }
+            title={
+              preference === "system"
+                ? "Seguindo o sistema — clique para tema claro"
+                : preference === "light"
+                  ? "Tema claro — clique para tema escuro"
+                  : "Tema escuro — clique para seguir o sistema"
+            }
           >
-            {theme === "dark" ? <Sun /> : <Moon />}
+            {preference === "system" ? <Monitor /> : theme === "dark" ? <Moon /> : <Sun />}
           </Button>
         </div>
       </header>
@@ -335,6 +359,9 @@ export default function App() {
           </button>
         </div>
       )}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {busy ? (status ?? "") : announcement}
+      </div>
 
       <div className="relative flex min-h-0 flex-1">
         {menu && (

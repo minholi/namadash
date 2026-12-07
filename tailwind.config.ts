@@ -15,7 +15,7 @@ export default {
         card: { DEFAULT: "hsl(var(--card))", foreground: "hsl(var(--card-foreground))" },
       },
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
-      fontFamily: { sans: ["Inter", "ui-sans-serif", "system-ui", "Segoe UI", "sans-serif"] },
+      fontFamily: { sans: ["Poppins", "ui-sans-serif", "system-ui", "Segoe UI", "sans-serif"] },
     },
   },
   plugins: [],

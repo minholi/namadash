@@ -1,13 +1,16 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Database, Loader2, RefreshCw, Server, ShieldCheck, Wifi, WifiOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import type { ProbeResult, SourceInfo, SourceTool } from "@/lib/source";
+import { useModalDialog } from "@/lib/useModalDialog";
 import { cn } from "@/lib/utils";
 
 export function SourceDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
+  const titleId = useId();
+  const dialogRef = useModalDialog(() => onClose());
   const [probing, setProbing] = useState(false);
   const [probe, setProbe] = useState<{ ok: boolean; message: string } | null>(null);
   const source = useQuery({ queryKey: ["source"], queryFn: () => api<SourceInfo>("/api/source"), retry: false });
@@ -29,25 +32,24 @@ export function SourceDialog({ onClose }: { onClose: () => void }) {
   const data = source.data;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/40 p-4 backdrop-blur-[2px] sm:items-center" onClick={onClose} role="presentation">
-      <div
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl border border-border bg-card shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="source-title"
-      >
+    <dialog
+      ref={dialogRef}
+      className="namadash-dialog"
+      aria-labelledby={titleId}
+      {...({ closedby: "any" } as Record<string, string>)}
+    >
+      <div className="flex max-h-[85dvh] w-full flex-col rounded-2xl border border-border bg-card shadow-2xl">
         <header className="flex items-start gap-3 border-b border-border p-5">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <Database className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id="source-title" className="text-base font-semibold">
+            <h2 id={titleId} className="text-base font-semibold">
               Fonte de dados
             </h2>
             <p className="mt-0.5 text-sm text-muted-foreground">O que está conectado e quais ferramentas podem ser usadas.</p>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar">
+          <Button variant="ghost" size="icon" onClick={() => dialogRef.current?.close()} aria-label="Fechar" autoFocus>
             <X />
           </Button>
         </header>
@@ -124,12 +126,12 @@ export function SourceDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <footer className="flex justify-end border-t border-border p-4">
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={() => dialogRef.current?.close()}>
             Fechar
           </Button>
         </footer>
       </div>
-    </div>
+    </dialog>
   );
 }
 

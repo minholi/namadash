@@ -25,6 +25,7 @@ Não troque peças da stack sem uma decisão explícita registrada no `TODO.md`.
 | Runtime | Node.js 22+ e npm |
 | Linguagem | TypeScript em modo estrito |
 | Frontend | React 18 + Vite + Tailwind CSS + componentes shadcn |
+| Tipografia | Poppins (self-hosted via `@fontsource/poppins`) |
 | Estado de servidor no front | TanStack Query |
 | Rotas no front | React Router |
 | API | Hono 4 no Node (`@hono/node-server`) |
@@ -241,6 +242,8 @@ Enquanto o scaffold não existir, esses comandos são o alvo a implementar no M0
 - **Commits:** mensagens curtas no imperativo, em português. Um commit por mudança coerente.
 - **Dependências:** prefira as já escolhidas. Nova dependência exige justificativa no `TODO.md`.
 - **Zod:** não atualize para a versão 4 enquanto o renderizador A2UI exigir a versão 3; a combinação atual está registrada no `TODO.md`.
+- **Diálogos:** use `<dialog>` nativo com `showModal()` (ver `useModalDialog`). Não recrie overlay, `role="dialog"`, `aria-modal`, focus trap ou handler de Esc à mão.
+- **Tema:** a preferência é `system`, `light` ou `dark`; mantenha `<meta name="color-scheme">`, `color-scheme` no `<html>` e a classe `.dark` em sincronia (ver `src/lib/theme.ts`).
 - **Dúvida de escopo:** pare e pergunte em vez de inventar.
 
 ## Definição de pronto

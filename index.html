@@ -4,13 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Converse com seus dados e monte dashboards com IA." />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>namadash</title>
     <script>
       (() => {
-        const saved = localStorage.getItem("namadash:theme");
-        const dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-        document.documentElement.classList.toggle("dark", dark);
+        try {
+          const saved = localStorage.getItem("namadash:theme");
+          const preference = saved === "light" || saved === "dark" ? saved : "system";
+          const dark = preference === "system" ? window.matchMedia("(prefers-color-scheme: dark)").matches : preference === "dark";
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = preference === "system" ? "light dark" : preference;
+          const meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute("content", preference === "system" ? "light dark" : preference);
+        } catch {
+          // sem localStorage: segue a preferência do sistema
+        }
       })();
     </script>
   </head>
