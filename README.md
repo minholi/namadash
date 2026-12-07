@@ -73,5 +73,6 @@ O `Dockerfile` gera a imagem de produção na porta `8080`, com healthcheck em `
 - **Fonte MCP genérica**: descoberta de ferramentas, allowlist somente leitura, consultas de dashboard com replay, normalização de resultados e diagnóstico na tela.
 - Interface responsiva com tema claro/escuro (sistema, claro, escuro) e diálogos nativos acessíveis.
 - Tipografia Poppins self-hosted, com fallback estável e números tabulares nos indicadores.
+- Dashboard carregada sob demanda (A2UI/Recharts em chunk separado) e layout que responde ao espaço do container, com safe areas no celular.
 
 O perfil específico do Metabase (OAuth e ferramentas nativas) entra no M3. Veja o `TODO.md` e as regras no `AGENTS.md`.

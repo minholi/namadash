@@ -42,6 +42,11 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-size-adjust: from-font;
+    overflow-wrap: break-word;
+  }
+
+  :where(a, code) {
+    overflow-wrap: anywhere;
   }
 
   h1,
@@ -99,7 +104,32 @@
 }
 
 a2ui-basic-row {
+  display: flex;
   flex-wrap: wrap;
+}
+
+.app-header {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.chat-composer {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 1023px) {
+  .mobile-sidebar {
+    padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (pointer: coarse) {
+  .app-header button,
+  .chat-composer button,
+  .mobile-sidebar button {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
 }
 
 @layer components {
@@ -144,7 +174,19 @@ a2ui-basic-row {
 }
 
 .dashboard-canvas {
+  container: dashboard / inline-size;
   font-variant-numeric: tabular-nums;
+}
+
+@container dashboard (inline-size < 40rem) {
+  .dashboard-canvas a2ui-basic-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dashboard-canvas a2ui-basic-row > * {
+    inline-size: 100%;
+  }
 }
 
 /* Diálogos nativos: o navegador cuida de foco, top layer, Esc e gesto de voltar. */

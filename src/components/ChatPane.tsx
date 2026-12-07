@@ -141,7 +141,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
         })}
         <div ref={bottom} />
       </div>
-      <form onSubmit={submit} className="border-t border-border bg-card p-3">
+      <form onSubmit={submit} className="chat-composer border-t border-border bg-card p-3">
         {canWrite ? (
           <div className="flex items-end gap-2 rounded-xl border border-border bg-background p-1.5 shadow-sm transition-[border-color,box-shadow] focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15">
             <textarea

@@ -244,6 +244,8 @@ Enquanto o scaffold não existir, esses comandos são o alvo a implementar no M0
 - **Zod:** não atualize para a versão 4 enquanto o renderizador A2UI exigir a versão 3; a combinação atual está registrada no `TODO.md`.
 - **Diálogos:** use `<dialog>` nativo com `showModal()` (ver `useModalDialog`). Não recrie overlay, `role="dialog"`, `aria-modal`, focus trap ou handler de Esc à mão.
 - **Tema:** a preferência é `system`, `light` ou `dark`; mantenha `<meta name="color-scheme">`, `color-scheme` no `<html>` e a classe `.dark` em sincronia (ver `src/lib/theme.ts`).
+- **Layout:** use container queries para componentes e safe-area insets para barras fixas; não use `overflow: hidden` no `html`/`body` para esconder conteúdo.
+- **Performance:** a dashboard/A2UI/Recharts é carregada com `React.lazy`; mantenha novas dependências pesadas fora do bundle inicial.
 - **Dúvida de escopo:** pare e pergunte em vez de inventar.
 
 ## Definição de pronto

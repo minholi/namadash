@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Database, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -6,7 +6,6 @@ import type { SurfaceAction } from "@/a2ui/Surface";
 import { ChatPane } from "@/components/ChatPane";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ConversationList } from "@/components/ConversationList";
-import { DashboardPanel } from "@/components/DashboardPanel";
 import { SourceDialog } from "@/components/SourceDialog";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -14,6 +13,9 @@ import { streamChat } from "@/lib/chatStream";
 import { cycleTheme, useTheme, useThemePreference } from "@/lib/theme";
 import type { AppConfig, ChatMessage, Conversation, ConversationSummary, Me } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+// A dashboard (A2UI + Recharts) é o maior pedaço do bundle: só chega quando há uma para mostrar.
+const DashboardPanel = lazy(() => import("@/components/DashboardPanel").then((module) => ({ default: module.DashboardPanel })));
 
 export default function App() {
   const { id: routeId } = useParams<{ id: string }>();
@@ -283,7 +285,7 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex h-14 items-center gap-2 border-b border-border bg-card px-3 sm:gap-3">
+      <header className="app-header flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 sm:gap-3">
         <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMenu((v) => !v)} aria-label="Conversas">
           <Menu />
         </Button>
@@ -374,7 +376,7 @@ export default function App() {
         )}
         <aside
           className={cn(
-            "z-30 w-64 shrink-0 border-r border-border p-3",
+            "z-30 w-64 shrink-0 border-r border-border p-3 mobile-sidebar",
             "bg-card lg:bg-card/50",
             "max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:w-72 max-lg:max-w-[85vw] max-lg:shadow-2xl",
             menu ? "max-lg:block" : "max-lg:hidden",
@@ -448,7 +450,9 @@ export default function App() {
                 </section>
                 <section className={cn("min-w-0 flex-1 lg:block", tab === "dashboard" ? "block" : "hidden")}>
                   {dashboardId ? (
-                    <DashboardPanel dashboardId={dashboardId} reloadKey={reloadKey} onAction={onDashboardAction} onDeleted={dashboardDeleted} />
+                    <Suspense fallback={<DashboardLoading />}>
+                      <DashboardPanel dashboardId={dashboardId} reloadKey={reloadKey} onAction={onDashboardAction} onDeleted={dashboardDeleted} />
+                    </Suspense>
                   ) : (
                     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                       <BarChart3 className="size-8 text-muted-foreground/50" />
@@ -467,6 +471,15 @@ export default function App() {
       </div>
       {confirmDialog}
       {sourceOpen && <SourceDialog onClose={() => setSourceOpen(false)} />}
+    </div>
+  );
+}
+
+function DashboardLoading() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground" role="status">
+      <Loader2 className="size-4 animate-spin" />
+      Carregando dashboard…
     </div>
   );
 }
