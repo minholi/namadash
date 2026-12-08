@@ -27,6 +27,8 @@ A tela abre em `http://localhost:5173`. A API usa a porta `8787` e o Vite encami
 | `npm run typecheck` | Verificação de tipos |
 | `npm test` | Testes com Vitest |
 | `npm run db:generate` | Gera migração a partir do schema |
+| `npm run db:backup` | Exporta o PGlite local para `.data/backups/*.tar.gz` |
+| `npm run db:restore -- arquivo` | Restaura um backup do PGlite |
 
 Antes de publicar, rode `npm run typecheck`, `npm test` e `npm run build`.
 
@@ -82,6 +84,21 @@ Se a conexão falhar, a tela mostra o motivo devolvido pelo provedor. **Desconec
 **Validado contra a instância da equipe:** o consentimento OAuth foi concluído e uma dashboard real do CRM da UNIPAR foi publicada e atualizada pelo app (inscrições e matrículas da semana), sem expor SQL ou token ao navegador.
 
 Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.
+
+## Backup e restauração
+
+O banco local é o PGlite em `.data/pglite`. Para evitar perder conversas e dashboards:
+
+```bash
+# pare o app com Ctrl+C
+npm run db:backup
+# gera .data/backups/namadash-AAAA-MM-DDTHH-MM-SS.tar.gz
+
+# para restaurar (também com o app parado)
+npm run db:restore -- .data/backups/namadash-....tar.gz
+```
+
+Os scripts se recusam a rodar enquanto a API responde em `127.0.0.1:8787`, justamente para não copiar o banco aberto. O restore guarda o banco anterior em `.data/pglite.before-restore-...`. Faça um backup antes de qualquer migração de schema.
 
 ## Catálogo de componentes
 

@@ -189,6 +189,7 @@ Objetivo: deixar a v1 confiável e fácil de operar.
 - [ ] Testes de contrato para respostas (campos internos nunca vazam)
 - [ ] Testes de SSE e cancelamento de requisição
 - [ ] Revisão de acessibilidade e responsividade
+- [x] Scripts `db:backup` e `db:restore` para o PGlite, com proteção contra banco aberto
 - [ ] README com setup local, configuração de MCP, OAuth do Metabase e Docker
 - [ ] Imagem Docker publicada ou build documentado
 

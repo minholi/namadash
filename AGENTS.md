@@ -186,6 +186,7 @@ DEV_USER_NAME=Você
 Regras:
 
 - `npm run dev` sobe a API sem watch; use `npm run dev:watch` para auto-reload do servidor. O PGlite é fechado no shutdown (`closeDb`); evitar reinícios forçados durante consultas.
+- `db:backup` e `db:restore` usam `PGlite.dumpDataDir`/`loadDataDir`; rodam só com o app parado (checam `/api/health`). Um restore preserva o banco anterior em `.data/pglite.before-restore-*`.
 - `.env.example` lista as variáveis sem valores reais.
 - `.env` nunca é commitado.
 - A tela `/fontes` aceita token Bearer e headers, sempre criptografados no banco; a API nunca devolve o segredo, só `hasSecret`.
