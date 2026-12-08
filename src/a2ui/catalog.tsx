@@ -430,9 +430,12 @@ const DataTable = createComponentImplementation(DataTableApi, ({ props }) => {
     if (typeof v !== "number") return undefined;
     const r = ranges.get(key);
     if (!r) return undefined;
-    if (display === "heat") return { background: shade("var(--a2ui-color-primary)", r.max === r.min ? 1 : (v - r.min) / (r.max - r.min)) };
+    if (display === "heat") {
+      const t = r.max === r.min ? 1 : (v - r.min) / (r.max - r.min);
+      return { background: shade("var(--a2ui-color-primary)", 0.15 + t * 0.35) };
+    }
     const pct = r.max > 0 ? Math.max(0, (v / r.max) * 100) : 0;
-    return { background: `linear-gradient(to left, ${shade("var(--a2ui-color-primary)", 0.45)} ${pct}%, transparent ${pct}%)` };
+    return { background: `linear-gradient(to left, ${shade("var(--a2ui-color-primary)", 0.22)} ${pct}%, transparent ${pct}%)` };
   };
 
   const alignOf = (c: (typeof props.columns)[number]) => c.align ?? (c.format && c.format !== "text" && c.format !== "date" ? "right" : "left");

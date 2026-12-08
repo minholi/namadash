@@ -248,7 +248,7 @@ export function DictionariesPage() {
       </header>
 
       <main className="mx-auto grid w-full max-w-6xl flex-1 gap-4 p-4 sm:p-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <aside className="space-y-2">
+        <aside className="min-w-0 space-y-2">
           <p className="text-sm leading-relaxed text-muted-foreground">
             Escreva o significado dos dados, as regras da equipe e qual tabela usar. A IA lê como referência; documentos até 12 mil caracteres entram
             direto no prompt, os maiores são lidos sob demanda.
@@ -262,7 +262,7 @@ export function DictionariesPage() {
             <div
               className={cn(
                 "rounded-lg border p-2.5 text-xs",
-                notice.ok ? "border-secondary/25 bg-secondary/10 text-secondary" : "border-primary/25 bg-primary/5 text-primary",
+                notice.ok ? "border-secondary/25 bg-secondary/10 text-secondary-strong" : "border-primary/25 bg-primary/5 text-primary",
               )}
               role="status"
             >
@@ -299,7 +299,7 @@ export function DictionariesPage() {
                   title={item.active ? "Desativar na IA" : "Ativar na IA"}
                   aria-label={item.active ? `Desativar ${item.title}` : `Ativar ${item.title}`}
                 >
-                  {item.active ? <Check className="size-3.5 text-secondary" /> : <X className="size-3.5 text-muted-foreground" />}
+                  {item.active ? <Check className="size-3.5 text-secondary-strong" /> : <X className="size-3.5 text-muted-foreground" />}
                 </button>
               </li>
             ))}

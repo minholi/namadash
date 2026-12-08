@@ -203,6 +203,16 @@ A exportação usa o tema atual (claro ou escuro) e não depende do servidor. Em
 - **Frequência:** `CHAT_RATE_LIMIT` e `CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa.
 - **MCP:** chamadas têm timeout, conexão tem timeout e respostas grandes demais são recusadas com pedido de recorte menor.
 
+## Acessibilidade e responsividade
+
+- Link **Pular para o conteúdo** no início do app e foco visível nos controles.
+- Diálogos nativos (`<dialog>`) com foco preso, `Esc` e retorno de foco.
+- Menu de exportação fecha com `Esc` e clique fora.
+- Contraste revisado nos temas claro e escuro; o catálogo inteiro passa por `axe-core` (WCAG 2.1 A/AA).
+- Abas da dashboard rolam horizontalmente em telas estreitas, sem alargar a página.
+- Layout verificado de **320px a 1440px** em início, conversa/dashboard, fontes, dicionários e usuários, sem overflow horizontal.
+- `prefers-reduced-motion` desliga animações espaciais e mantém o estado final legível.
+
 ## Dicionários de dados
 
 O MCP descreve a estrutura (databases, tabelas, colunas), mas não o significado que a equipe dá aos dados. Em **Fontes → Dicionários** você cadastra documentos Markdown por fonte para preencher essa lacuna: definições, regras de negócio, qual tabela usar, sinônimos e cuidados.

@@ -164,7 +164,7 @@ export function SourcesPage() {
           <div
             className={cn(
               "flex items-center justify-between gap-2 rounded-xl border p-3 text-sm",
-              notice.ok ? "border-secondary/25 bg-secondary/10 text-secondary" : "border-primary/25 bg-primary/5 text-primary",
+              notice.ok ? "border-secondary/25 bg-secondary/10 text-secondary-strong" : "border-primary/25 bg-primary/5 text-primary",
             )}
             role="status"
           >
@@ -185,7 +185,7 @@ export function SourcesPage() {
           {items.map((source) => {
             const working = busy?.endsWith(`:${source.id}`) ?? false;
             return (
-              <article key={source.id} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <article key={source.id} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-sm">
                 <div className="flex flex-wrap items-start gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Database className="size-4" />
@@ -200,7 +200,7 @@ export function SourcesPage() {
                       <span
                         className={cn(
                           "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                          source.connected ? "bg-secondary/15 text-secondary" : "bg-primary/10 text-primary",
+                          source.connected ? "bg-secondary/15 text-secondary-strong" : "bg-primary/10 text-primary",
                         )}
                       >
                         {source.connected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
@@ -306,7 +306,7 @@ function SourceTools({ id }: { id: string }) {
                 <span
                   className={cn(
                     "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                    tool.readOnly ? "bg-secondary/15 text-secondary" : "bg-primary/10 text-primary",
+                    tool.readOnly ? "bg-secondary/15 text-secondary-strong" : "bg-primary/10 text-primary",
                   )}
                 >
                   {tool.readOnly ? "leitura" : "escrita"}

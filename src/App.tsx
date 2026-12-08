@@ -454,6 +454,12 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
+      <a
+        href="#conteudo"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-primary/40"
+      >
+        Pular para o conteúdo
+      </a>
       <header className="app-header flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 sm:gap-3">
         <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMenu((v) => !v)} aria-label="Conversas">
           <Menu />
@@ -476,7 +482,7 @@ export default function App() {
         </h1>
         <Link
           to="/fontes"
-          className="inline-flex items-center gap-1.5 rounded-full bg-secondary/15 px-2.5 py-1 text-xs font-medium text-secondary transition-colors hover:bg-secondary/25"
+          className="inline-flex items-center gap-1.5 rounded-full bg-secondary/15 px-2.5 py-1 text-xs font-medium text-secondary-strong transition-colors hover:bg-secondary/25"
           title="Gerenciar as fontes de dados e ver as ferramentas descobertas"
         >
           <Database className="size-3" />
@@ -530,7 +536,7 @@ export default function App() {
           <ConversationList items={items} activeId={activeId} onOpen={open} onNew={newConversation} footer={sidebarFooter} />
         </aside>
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <main id="conteudo" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none">
           {!activeId ? (
             <div className="m-auto max-w-md space-y-4 p-6 text-center">
               <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">

@@ -62,7 +62,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
         {messages.length === 0 && (
           <div className="space-y-4 pt-4 text-sm text-muted-foreground">
             <div className="flex items-start gap-2.5">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary/15 text-secondary">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary/15 text-secondary-strong">
                 <Sparkles className="size-3.5" />
               </span>
               <p className="pt-1 leading-relaxed">Pergunte qualquer coisa sobre os dados e eu monto uma dashboard. Dá para continuar a conversa para aprofundar.</p>
@@ -127,7 +127,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
                         title={d.title}
                         className={cn(
                           "mt-2.5 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors hover:bg-muted",
-                          d.id === activeDashboardId ? "border-secondary/60 bg-secondary/10 text-secondary" : "border-border text-foreground",
+                          d.id === activeDashboardId ? "border-secondary/60 bg-secondary/10 text-secondary-strong" : "border-border text-foreground",
                         )}
                       >
                         <BarChart3 className="size-3.5 shrink-0" />

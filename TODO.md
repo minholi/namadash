@@ -188,7 +188,7 @@ Objetivo: deixar a v1 confiável e fácil de operar.
 - [x] Cliente TypeScript gerado do OpenAPI no front
 - [x] Testes de contrato para respostas (campos internos nunca vazam)
 - [x] Testes de SSE e cancelamento de requisição
-- [ ] Revisão de acessibilidade e responsividade
+- [x] Revisão de acessibilidade e responsividade
 - [x] Scripts `db:backup` e `db:restore` para o PGlite, com proteção contra banco aberto
 - [x] README com setup local, configuração de MCP, OAuth do Metabase e Docker
 - [x] Imagem Docker publicada ou build documentado

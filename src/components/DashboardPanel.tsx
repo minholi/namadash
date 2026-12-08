@@ -292,7 +292,7 @@ export function DashboardPanel({ dashboardId, reloadKey, onAction, onDeleted }: 
             ) : auto ? (
               <>
                 Dados de {when(snapshot.createdAt)} ·{" "}
-                <button className="font-medium text-secondary hover:underline" onClick={() => pickVersion(LIVE)}>
+                <button className="font-medium text-secondary-strong hover:underline" onClick={() => pickVersion(LIVE)}>
                   voltar ao vivo
                 </button>
               </>
@@ -302,7 +302,7 @@ export function DashboardPanel({ dashboardId, reloadKey, onAction, onDeleted }: 
           </span>
           <div className="ml-auto flex items-center gap-1.5">
             {dash.simulated && (
-              <span className="hidden rounded-full bg-secondary/15 px-2 py-0.5 text-[11px] font-medium text-secondary sm:inline">
+              <span className="hidden rounded-full bg-secondary/15 px-2 py-0.5 text-[11px] font-medium text-secondary-strong sm:inline">
                 Dados simulados
               </span>
             )}
@@ -495,6 +495,25 @@ function ExportMenu({
   const [busy, setBusy] = useState<null | "png" | "pdf" | "csv">(null);
   const close = () => menu.current?.removeAttribute("open");
 
+  useEffect(() => {
+    const details = menu.current;
+    if (!details) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (details.open && !details.contains(event.target as Node)) details.removeAttribute("open");
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !details.open) return;
+      details.removeAttribute("open");
+      details.querySelector("summary")?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
   async function run(kind: "png" | "pdf" | "csv", action: () => Promise<void>) {
     close();
     if (busy) return;
@@ -581,7 +600,7 @@ function StatusPill({ live, auto, unsaved, updating, seq }: { live: boolean; aut
   const base = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold";
   if (live) {
     return (
-      <span className={cn(base, "bg-secondary/15 text-secondary")}>
+      <span className={cn(base, "bg-secondary/15 text-secondary-strong")}>
         {updating ? (
           <Loader2 className="size-3 animate-spin" />
         ) : (

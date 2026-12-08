@@ -58,7 +58,7 @@ export function UsersPage() {
           <div
             className={cn(
               "flex items-center justify-between gap-2 rounded-xl border p-3 text-sm",
-              notice.ok ? "border-secondary/25 bg-secondary/10 text-secondary" : "border-primary/25 bg-primary/5 text-primary",
+              notice.ok ? "border-secondary/25 bg-secondary/10 text-secondary-strong" : "border-primary/25 bg-primary/5 text-primary",
             )}
             role="status"
           >
@@ -93,7 +93,7 @@ export function UsersPage() {
                       <span
                         className={cn(
                           "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                          user.role === "admin" ? "bg-primary/10 text-primary" : "bg-secondary/15 text-secondary",
+                          user.role === "admin" ? "bg-primary/10 text-primary" : "bg-secondary/15 text-secondary-strong",
                         )}
                       >
                         {user.role === "admin" ? "administrador" : "membro"}
