@@ -265,7 +265,8 @@ COMPONENTES PERMITIDOS (use somente estes). "data" é sempre {"@path":"/data/<id
 ORGANIZAÇÃO
 - Column  {children:[ids], justify?, align?, weight?}   — empilha na vertical (use como "root")
 - Row     {children:[ids], justify?, align?, weight?}   — lado a lado (fileira de Stat ou de gráficos; "weight" dá largura relativa)
-- Card    {child:id}                                    — moldura em volta de um componente (use Column dentro para vários)
+- Card    {child:id}                                    — moldura para agrupar conteúdo SEM moldura própria (Text, Button).
+          NÃO envolva Stat, gráficos, Progress ou DataTable em Card: eles já desenham o próprio cartão.
 - Tabs    {tabs:[{title:"Visão geral", child:id}, ...]} — abas; cada aba mostra um componente (normalmente uma Column).
           Use em dashboards grandes para separar temas (Resumo, Detalhe, Qualidade...) em vez de uma página enorme.
 - Text    {text:"...", variant?:"caption"|"body"}       — aceita Markdown simples: para título escreva "## Título"

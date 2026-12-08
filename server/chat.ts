@@ -234,7 +234,7 @@ ${await source.describe()}
 
 ${dictionaryPrompt ? `${dictionaryPrompt}\n\n` : ""}${CATALOG_INSTRUCTIONS}
 
-Boas dashboards: comece por 3 a 4 indicadores (Stat) em uma Row, depois 1 a 3 gráficos, e uma DataTable se houver detalhe. Dê um título (Text com "## Título") e um subtítulo curto (Text variant "caption") dizendo o período e os filtros. Para perguntas simples, poucos componentes legíveis no celular. Quando a pessoa pedir uma análise mais completa ou sofisticada (comparativos, coortes, funis, metas, distribuições), use toda a variedade de componentes acima, com várias consultas, e organize em Tabs se ficar grande. Use as opções de cada gráfico (metas em referenceLines, rótulos, títulos de eixo, comparativo nos Stat).
+Boas dashboards: comece por 3 a 4 indicadores (Stat) em uma Row, depois 1 a 3 gráficos, e uma DataTable se houver detalhe. Coloque Stat, gráficos, Progress e DataTable diretamente na Row/Column: eles já têm o próprio cartão, então não crie um Card em volta de cada um. Dê um título (Text com "## Título") e um subtítulo curto (Text variant "caption") dizendo o período e os filtros. Para perguntas simples, poucos componentes legíveis no celular. Quando a pessoa pedir uma análise mais completa ou sofisticada (comparativos, coortes, funis, metas, distribuições), use toda a variedade de componentes acima, com várias consultas, e organize em Tabs se ficar grande. Use as opções de cada gráfico (metas em referenceLines, rótulos, títulos de eixo, comparativo nos Stat).
 ${current}`;
 }
 
