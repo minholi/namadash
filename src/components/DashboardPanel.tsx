@@ -465,7 +465,7 @@ export function DashboardPanel({ dashboardId, reloadKey, onAction, onDeleted }: 
           </div>
         )}
       </header>
-      <div className={cn("dashboard-canvas min-h-0 flex-1 overflow-y-auto p-3 transition-opacity sm:p-5", busy === "manual" && "opacity-60")}>
+      <div className={cn("dashboard-canvas min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 transition-opacity sm:p-5", busy === "manual" && "opacity-60")}>
         <div className="mx-auto max-w-[1600px]">
           <DashboardSurface components={dash.components} data={snapshot.data} params={snapshot.params} onAction={onAction} />
         </div>

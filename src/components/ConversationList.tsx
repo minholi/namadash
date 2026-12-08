@@ -19,7 +19,7 @@ export function ConversationList({ items, activeId, onOpen, onNew, footer }: Pro
         <Plus />
         Nova conversa
       </Button>
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <h2 className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Conversas</h2>
         {items.length ? (
           <ul className="space-y-0.5">

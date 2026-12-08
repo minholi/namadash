@@ -57,7 +57,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-busy={busy}>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3" aria-busy={busy}>
         {messages.length === 0 && (
           <div className="space-y-4 pt-4 text-sm text-muted-foreground">
             <div className="flex items-start gap-2.5">

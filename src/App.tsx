@@ -424,7 +424,7 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-dvh flex-col overflow-hidden">
       <header className="app-header flex min-h-14 items-center gap-2 border-b border-border bg-card px-3 sm:gap-3">
         <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMenu((v) => !v)} aria-label="Conversas">
           <Menu />
@@ -480,7 +480,7 @@ export default function App() {
         {busy ? (status ?? "") : announcement}
       </div>
 
-      <div className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {menu && (
           <button
             type="button"
@@ -491,7 +491,7 @@ export default function App() {
         )}
         <aside
           className={cn(
-            "z-30 w-64 shrink-0 border-r border-border p-3 mobile-sidebar",
+            "z-30 min-h-0 w-64 shrink-0 overflow-hidden border-r border-border p-3 mobile-sidebar",
             "bg-card lg:bg-card/50",
             "max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:w-72 max-lg:max-w-[85vw] max-lg:shadow-2xl",
             menu ? "max-lg:block" : "max-lg:hidden",
@@ -501,7 +501,7 @@ export default function App() {
           <ConversationList items={items} activeId={activeId} onOpen={open} onNew={newConversation} footer={sidebarFooter} />
         </aside>
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {!activeId ? (
             <div className="m-auto max-w-md space-y-4 p-6 text-center">
               <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -573,7 +573,7 @@ export default function App() {
               <div className="flex min-h-0 flex-1">
                 <section
                   className={cn(
-                    "min-w-0 border-border",
+                    "min-h-0 min-w-0 overflow-hidden border-border",
                     chatOpen ? "lg:block lg:w-[24rem] lg:shrink-0 lg:border-r lg:bg-card/40" : "lg:hidden",
                     tab === "chat" ? "block w-full" : "hidden",
                   )}
@@ -593,7 +593,7 @@ export default function App() {
                     }}
                   />
                 </section>
-                <section className={cn("min-w-0 flex-1 lg:block", tab === "dashboard" ? "block" : "hidden")}>
+                <section className={cn("min-h-0 min-w-0 flex-1 overflow-hidden lg:block", tab === "dashboard" ? "block" : "hidden")}>
                   {dashboardId ? (
                     <Suspense fallback={<DashboardLoading />}>
                       <DashboardPanel dashboardId={dashboardId} reloadKey={reloadKey} onAction={onDashboardAction} onDeleted={dashboardDeleted} />
