@@ -18,6 +18,7 @@ const EXPECTED = [
   "Tabs",
   "Stat",
   "Progress",
+  "Insight",
   "BarChart",
   "LineChart",
   "AreaChart",

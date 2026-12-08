@@ -152,7 +152,7 @@ const COMPONENTS: Record<string, unknown>[] = [
   },
 
   // Resumo: Row, Stat, Progress, Card, Text, Divider e Button.
-  { id: "resumo", component: "Column", children: ["indicadores", "progresso", "exemplos", "divisor", "nota_resumo"] },
+  { id: "resumo", component: "Column", children: ["indicadores", "progresso", "insights", "exemplos", "divisor", "nota_resumo"] },
   { id: "indicadores", component: "Row", children: ["s_pedidos", "s_receita", "s_ticket", "s_cancelamento"] },
   { id: "s_pedidos", component: "Stat", label: "Pedidos", value: { "@path": "/data/totais/0/pedidos" }, format: "number" },
   { id: "s_receita", component: "Stat", label: "Receita", value: { "@path": "/data/totais/0/receita" }, format: "currency" },
@@ -173,6 +173,21 @@ const COMPONENTS: Record<string, unknown>[] = [
     target: { "@path": "/data/progresso/0/meta" },
     format: "currency",
     caption: "Realizado x meta do mês corrente",
+  },
+  { id: "insights", component: "Row", children: ["insight_receita", "insight_risco"] },
+  {
+    id: "insight_receita",
+    component: "Insight",
+    title: "Receita bem distribuída",
+    text: "As quatro categorias ficam próximas em receita; nenhuma concentra mais de um terço do total. O ticket médio é parecido entre canais, então o volume explica mais a diferença do que o valor por pedido.",
+    tone: "info",
+  },
+  {
+    id: "insight_risco",
+    component: "Insight",
+    title: "Cancelamento merece atenção",
+    text: "17,4% dos pedidos foram cancelados. Vale cruzar cancelamento com canal e região antes de concluir que o problema é de demanda.",
+    tone: "warning",
   },
   { id: "exemplos", component: "Row", children: ["card_texto", "card_acao"] },
   {

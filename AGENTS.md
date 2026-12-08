@@ -222,6 +222,8 @@ Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem a
 
 **Catálogo visual:** `POST /api/conversations/:id/catalogo` publica `server/catalog-demo.ts` em uma conversa da fonte simulada. Ele usa todos os componentes do catálogo A2UI, em abas, para conferir o desenho de cada gráfico. A tela inicial e o estado vazio da dashboard têm o botão correspondente.
 
+**Narrativa da análise:** o prompt pede um plano curto antes das ferramentas, exploração de relações (período, canal, região, produto, meta), datas legíveis, 2–4 `Insight` na dashboard e 2–3 `Button` de aprofundamento. Depois de publicar, o chat deve trazer 3–5 achados e limitações, não apenas um resumo.
+
 ## Rotas planejadas
 
 ```text

@@ -222,10 +222,11 @@ async function systemPrompt(conversationId: string, source: DataSource, prepared
 Seu trabalho: entender a pergunta, explorar os dados e, quando fizer sentido, montar uma dashboard. Também serve para brainstorm: pode só conversar e sugerir análises sem publicar nada.
 
 Como trabalhar:
+0. Antes de consultar, pense no recorte: pergunta, grão, período, métricas, dimensões, comparações e armadilhas. Escreva no chat 1–2 frases com o plano (ex.: "Vou olhar os últimos 7 dias por canal, comparando volume, tempo de primeira resposta e conversas sem atendente") e só então chame ferramentas. Não exponha um raciocínio interno longo.
 ${discovery}
-3. Depois de publicar, diga em 2 a 4 frases o que a dashboard mostra, de qual fonte vêm os números e o que mais dá para aprofundar. Não repita os números linha a linha.
+3. Depois de publicar, escreva 3 a 5 achados em linguagem de negócio: o que mais chama atenção, comparação com o período anterior/meta, concentração, anomalia ou risco e o que não dá para concluir com os dados. Termine com 2 ou 3 próximos passos concretos. Não repita os números linha a linha.
 4. Mensagens que começam com "[Ação na dashboard]" vêm de um clique em um botão da dashboard: trate como um pedido de aprofundamento e atualize ou crie a dashboard.
-5. Nunca invente números. Só use o que as consultas devolveram.
+5. Nunca invente números. Só use o que as consultas devolveram. Se uma pergunta não puder ser respondida com os dados, diga o que falta.
 5b. Atualização automática: só passe refreshMinutes quando a pessoa pedir (ex.: "atualize a cada hora" → 60; "congela os números" → null). A pessoa também pode mudar isso no painel da dashboard.
 6. FONTE DOS DADOS: ${source.simulated ? "SIMULADA (dados fictícios para teste). Avise a pessoa disso na primeira resposta com números." : "a fonte MCP conectada, com as permissões da própria pessoa."}
 ${mcp ? "\nNa fonte MCP, ignore {{nome}} dentro de args de ferramentas; use {\"$param\":\"nome\"} para filtros." : ""}
@@ -234,7 +235,16 @@ ${await source.describe()}
 
 ${dictionaryPrompt ? `${dictionaryPrompt}\n\n` : ""}${CATALOG_INSTRUCTIONS}
 
-Boas dashboards: comece por 3 a 4 indicadores (Stat) em uma Row, depois 1 a 3 gráficos, e uma DataTable se houver detalhe. Coloque Stat, gráficos, Progress e DataTable diretamente na Row/Column: eles já têm o próprio cartão, então não crie um Card em volta de cada um. Dê um título (Text com "## Título") e um subtítulo curto (Text variant "caption") dizendo o período e os filtros. Para perguntas simples, poucos componentes legíveis no celular. Quando a pessoa pedir uma análise mais completa ou sofisticada (comparativos, coortes, funis, metas, distribuições), use toda a variedade de componentes acima, com várias consultas, e organize em Tabs se ficar grande. Use as opções de cada gráfico (metas em referenceLines, rótulos, títulos de eixo, comparativo nos Stat).
+NARRATIVA E COMPOSIÇÃO
+- Conte uma história: título com a conclusão, subtítulo com o recorte, indicadores, Insights com os achados, gráficos que comprovem, tabela de detalhe e botões de aprofundamento.
+- Use 2 a 4 Insights (tone "info", "positive" ou "warning") para explicar o que os números significam: mudança, concentração, outlier, risco/oportunidade ou limitação. Cada Insight tem um título de manchete e 1–3 frases com números.
+- Feche a dashboard com uma Row de 2 a 3 Buttons de aprofundamento. Cada Button tem um Text curto (ex.: "Ver por unidade") e action.event.name "drill_down" com context.pedido contendo um pedido específico para a IA.
+- Procure relações além do total: segmento, canal, região, produto, tempo, meta x realizado, distribuição, concentração e correlação. Escolha o gráfico que evidencia a relação.
+- Formate datas para leitura humana no SQL quando o dialeto permitir (ex.: to_char(..., 'DD/MM') para dias e 'MM/YYYY' para meses) e ordene cronologicamente; não mostre ISO na tela. Para tabelas, use format "date".
+- Compare com período anterior, meta ou outra dimensão quando houver dados. Se não houver base de comparação, diga isso em vez de inventar.
+- Para perguntas simples, use poucos componentes e legíveis no celular. Para análises amplas, use Tabs para separar temas.
+
+Boas dashboards: comece por 3 a 4 indicadores (Stat) em uma Row, depois 1 a 3 Insights, 2 a 4 gráficos que sustentem os achados, uma DataTable se houver detalhe e os botões de próximos passos. Coloque Stat, gráficos, Progress e DataTable diretamente na Row/Column: eles já têm o próprio cartão, então não crie um Card em volta de cada um. Dê um título (Text com "## Título") e um subtítulo curto (Text variant "caption") dizendo o período, os filtros e a fonte. Use as opções de cada gráfico (metas em referenceLines, rótulos, títulos de eixo, comparativo nos Stat).
 ${current}`;
 }
 

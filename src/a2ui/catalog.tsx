@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { createComponentImplementation } from "@a2ui/react";
+import { useContext, useState } from "react";
+import { MarkdownComponentContext, createComponentImplementation } from "@a2ui/react";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { CommonSchemas } from "@a2ui/web_core/v1_0";
 import {
@@ -19,6 +19,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { AlertTriangle, Lightbulb, TrendingUp } from "lucide-react";
 import { z } from "zod";
 import { CATALOG_ID } from "./ids";
 import {
@@ -139,6 +140,42 @@ const Stat = createComponentImplementation(StatApi, ({ props }) => {
           <Sparkline values={trend} color={s.primary} />
         </div>
       )}
+    </div>
+  );
+});
+
+// ---------- Insight ----------
+
+const InsightApi = {
+  name: "Insight",
+  schema: z.object({
+    title: z.string().optional(),
+    text: CommonSchemas.DynamicString,
+    tone: z.enum(["info", "positive", "warning"]).optional(),
+    weight,
+  }),
+};
+
+const Insight = createComponentImplementation(InsightApi, ({ props }) => {
+  const s = useChartStyle();
+  const Markdown = useContext(MarkdownComponentContext);
+  const tone = props.tone ?? "info";
+  const color = tone === "positive" ? s.secondary : tone === "warning" ? s.primary : s.colors[0];
+  const Icon = tone === "positive" ? TrendingUp : tone === "warning" ? AlertTriangle : Lightbulb;
+  return (
+    <div className="dash-card flex h-full gap-3 border-l-4 p-4" style={{ borderLeftColor: color }}>
+      <span
+        className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg"
+        style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}
+      >
+        <Icon className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        {props.title ? <div className="text-sm font-semibold leading-snug text-foreground">{props.title}</div> : null}
+        <div className="mt-0.5 text-sm leading-relaxed text-foreground/90 [&_p]:m-0">
+          {Markdown ? <Markdown markdown={String(props.text ?? "")} /> : String(props.text ?? "")}
+        </div>
+      </div>
     </div>
   );
 });
@@ -534,6 +571,7 @@ export const dashboardCatalog = basicCatalog.derive({
     "Tabs",
     Stat,
     Progress,
+    Insight,
     BarChart,
     LineChart,
     AreaChart,

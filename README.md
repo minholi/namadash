@@ -134,9 +134,15 @@ Os scripts se recusam a rodar enquanto a API responde em `127.0.0.1:8787`, justa
 
 ## Catálogo de componentes
 
-Na tela inicial, o botão **Ver catálogo de componentes** cria uma conversa nos dados simulados com uma dashboard de exemplo que usa **todos** os tipos disponíveis: `Stat`, `Progress`, `BarChart`, `LineChart`, `AreaChart`, `ComposedChart`, `PieChart`, `ScatterChart`, `RadarChart`, `FunnelChart`, `Treemap`, `Heatmap`, `WaterfallChart`, `SankeyChart`, `BoxPlot`, `DataTable`, além de `Column`, `Row`, `Card`, `Text`, `Divider`, `Button` e `Tabs`.
+Na tela inicial, o botão **Ver catálogo de componentes** cria uma conversa nos dados simulados com uma dashboard de exemplo que usa **todos** os tipos disponíveis: `Stat`, `Progress`, `Insight`, `BarChart`, `LineChart`, `AreaChart`, `ComposedChart`, `PieChart`, `ScatterChart`, `RadarChart`, `FunnelChart`, `Treemap`, `Heatmap`, `WaterfallChart`, `SankeyChart`, `BoxPlot`, `DataTable`, além de `Column`, `Row`, `Card`, `Text`, `Divider`, `Button` e `Tabs`.
 
 O catálogo é organizado em abas (Resumo, Tendências, Distribuições, Fluxos e Tabela) e serve para conferir o desenho de cada elemento sem depender da IA. Também aparece no lugar da dashboard vazia, dentro de uma conversa na fonte simulada.
+
+## Análise e storytelling
+
+A IA é instruída a **planejar antes de consultar**: escreve 1–2 frases com o recorte que vai investigar, procura relações entre período, canal, região, produto e meta, confere os números e só então publica.
+
+Nas dashboards, o padrão é: título com a conclusão, subtítulo com período/fonte, indicadores, **Insights** com os achados, gráficos que sustentam a leitura, tabela de detalhe e **botões de aprofundamento**. As datas devem chegar à tela em formato brasileiro, não ISO. No chat, a resposta traz 3–5 achados de negócio, limitações e próximos passos — não só “dashboard publicada”.
 
 ## Dicionários de dados
 

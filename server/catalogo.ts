@@ -12,6 +12,7 @@ const BASIC = ["Column", "Row", "Card", "Text", "Divider", "Button", "Tabs"] as 
 const CUSTOM = [
   "Stat",
   "Progress",
+  "Insight",
   "BarChart",
   "LineChart",
   "AreaChart",
@@ -104,6 +105,16 @@ const PROPS: Record<string, z.ZodTypeAny> = {
     })
     .passthrough(),
   Progress: z.object({ label: z.any(), value: z.any(), target: z.any(), format: format.optional(), caption: z.any().optional(), weight }).passthrough(),
+  Insight: z
+    .object({
+      id: z.string(),
+      component: z.literal("Insight"),
+      title: z.string().optional(),
+      text: z.any(),
+      tone: z.enum(["info", "positive", "warning"]).optional(),
+      weight,
+    })
+    .strict(),
   BarChart: z
     .object({
       title: z.string().optional(),
@@ -282,6 +293,9 @@ INDICADORES
           evasão, inadimplência). Com trend + trendKey desenha uma mini linha de evolução (consulta com uma linha por período).
 - Progress {label, value:{"@path":...}, target:{"@path":...}, format?, caption?}
           Barra de meta: realizado x meta, com % atingido. Ideal para metas de captação, receita, NPS.
+- Insight  {title?, text, tone?:"info"|"positive"|"warning"}
+          Destaque curto para um achado da análise (1–3 frases), com um título de manchete.
+          Use 2–4 por dashboard: o que mudou, onde está concentrado, o que é risco/oportunidade e o que não dá para concluir.
 
 GRÁFICOS (todos os de eixo aceitam: xLabel?, yLabel? (títulos dos eixos), legend?:bool, height?:px, showValues?:bool (rótulos
 nos valores), referenceLines?:[{value:número, label?:"Meta"}] (linha de referência: meta, média, limite))
