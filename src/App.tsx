@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, KeyRound, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2, Users } from "lucide-react";
+import { BarChart3, Database, KeyRound, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Share2, Sun, Trash2, Users } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { AuthPage } from "@/components/AuthPage";
@@ -8,6 +8,7 @@ import { ChatPane } from "@/components/ChatPane";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ConversationList } from "@/components/ConversationList";
 import { PasswordDialog } from "@/components/PasswordDialog";
+import { ShareDialog } from "@/components/ShareDialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
@@ -50,7 +51,9 @@ export default function App() {
   const [creatingDemo, setCreatingDemo] = useState(false);
   const [creatingCatalog, setCreatingCatalog] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const canWrite = Boolean(conv && conv.access !== "view");
   const wasBusy = useRef(false);
   const [confirm, confirmDialog] = useConfirm();
   const theme = useTheme();
@@ -311,12 +314,13 @@ export default function App() {
 
   const onDashboardAction = useCallback(
     (a: SurfaceAction) => {
+      if (!canWrite) return;
       const ask = typeof a.context.pedido === "string" ? a.context.pedido : `${a.name} ${JSON.stringify(a.context)}`;
       setTab("chat");
       setChatOpen(true);
       void send(`[Ação na dashboard] ${ask}`);
     },
-    [send],
+    [send, canWrite],
   );
 
   if (authQuery.isLoading) return <p className="p-8 text-muted-foreground">Carregando…</p>;
@@ -399,16 +403,23 @@ export default function App() {
         {listOpen || chatOpen ? <Maximize2 /> : <Minimize2 />}
         {listOpen || chatOpen ? "Só a dashboard" : "Mostrar tudo"}
       </Button>
-      <Button
-        size="icon"
-        variant="ghost"
-        className="hover:text-primary"
-        onClick={removeConversation}
-        title="Apagar conversa"
-        aria-label="Apagar conversa"
-      >
-        <Trash2 />
-      </Button>
+      {conv.access === "owner" && (
+        <Button size="icon" variant="ghost" onClick={() => setShareOpen(true)} title="Compartilhar conversa" aria-label="Compartilhar conversa">
+          <Share2 />
+        </Button>
+      )}
+      {conv.access === "owner" && (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="hover:text-primary"
+          onClick={removeConversation}
+          title="Apagar conversa"
+          aria-label="Apagar conversa"
+        >
+          <Trash2 />
+        </Button>
+      )}
     </>
   );
 
@@ -573,7 +584,7 @@ export default function App() {
                     activeDashboardId={dashboardId}
                     busy={busy}
                     status={status}
-                    canWrite
+                    canWrite={canWrite}
                     onSend={send}
                     onDeleteMessage={removeMessage}
                     onOpenDashboard={(id) => {
@@ -598,7 +609,7 @@ export default function App() {
                             Criar dashboard de exemplo
                           </Button>
                         )}
-                        {conv.source.kind === "simulated" && (
+                        {canWrite && conv.source.kind === "simulated" && (
                           <Button size="sm" onClick={createCatalog} disabled={creatingDemo || creatingCatalog}>
                             {creatingCatalog ? <Loader2 className="animate-spin" /> : <LayoutGrid />}
                             Ver catálogo de componentes
@@ -615,6 +626,7 @@ export default function App() {
       </div>
       {confirmDialog}
       {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} onSaved={(text) => setNotice(text)} />}
+      {shareOpen && conv && <ShareDialog conversationId={conv.id} onClose={() => setShareOpen(false)} />}
     </div>
   );
 }

@@ -35,6 +35,8 @@ export type ConversationSummary = {
   sourceId: string;
   sourceName: string;
   sourceKind: "simulated" | "mcp";
+  access: "owner" | "edit" | "view";
+  ownerName: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -59,6 +61,9 @@ export type Conversation = {
   id: string;
   title: string;
   ownerId: string;
+  access: "owner" | "edit" | "view";
+  canEdit: boolean;
+  owner: { id: string; name: string; email: string };
   source: { id: string; name: string; kind: "simulated" | "mcp" };
   createdAt: string;
   updatedAt: string;
@@ -105,8 +110,16 @@ export type DashboardData = {
   queries: { id: string; title: string }[];
   sourceId: string;
   sourceName: string;
+  access: "owner" | "edit" | "view";
+  canEdit: boolean;
   simulated: boolean;
   refreshMinutes: number | null;
   snapshot: Snapshot;
   snapshots: SnapshotMeta[];
+};
+
+export type ShareSummary = {
+  user: { id: string; name: string; email: string };
+  permission: "view" | "edit";
+  createdAt: string;
 };

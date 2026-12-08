@@ -43,7 +43,10 @@ export function ConversationList({ items, activeId, onOpen, onNew, footer }: Pro
                     />
                     <span className="min-w-0 flex-1">
                       <span className={cn("line-clamp-2 block leading-snug", active && "font-medium")}>{c.title}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{c.sourceName}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        {c.sourceName}
+                        {c.access !== "owner" ? ` · ${c.access === "edit" ? "edição" : "leitura"} · ${c.ownerName}` : ""}
+                      </span>
                     </span>
                   </button>
                 </li>

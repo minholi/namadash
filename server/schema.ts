@@ -25,6 +25,7 @@ export const REFRESH_MINUTES = [5, 15, 30, 60, 360, 1440] as const;
 
 /** Usuários da aplicação. O primeiro cadastro vira administrador e herda os dados do usuário local antigo. */
 export type UserRole = "admin" | "member";
+export type SharePermission = "view" | "edit";
 
 export const users = pgTable(
   "users",
@@ -98,6 +99,27 @@ export const conversations = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("conversations_owner_idx").on(t.ownerId)],
+);
+
+/** Compartilhamento de uma conversa com outra pessoa. */
+export const conversationShares = pgTable(
+  "conversation_shares",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull().default("view"),
+    createdBy: text("created_by").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("conversation_shares_conversation_user_unique").on(t.conversationId, t.userId),
+    index("conversation_shares_user_idx").on(t.userId),
+  ],
 );
 
 export const messages = pgTable(

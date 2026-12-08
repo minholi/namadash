@@ -73,7 +73,7 @@ export function DashboardPanel({ dashboardId, reloadKey, onAction, onDeleted }: 
       return !v;
     });
 
-  const canEdit = true; // v1 single-user: quem abriu pode editar
+  const canEdit = dash?.canEdit ?? false;
   const auto = refreshMinutes !== null;
   const live = auto && following;
 

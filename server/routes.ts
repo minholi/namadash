@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { publishCatalogDemo } from "./catalog-demo";
@@ -29,10 +29,11 @@ import {
 } from "./auth";
 import { db } from "./db";
 import { createDictionary, deleteDictionary, getDictionary, listDictionaries, updateDictionary, type DictionaryMeta } from "./dictionaries";
+import { accessTo, listConversationShares, removeConversationShare, shareConversation, updateConversationShare, type Access } from "./sharing";
 import { healthState } from "./health";
 import { logger } from "./logger";
 import { APP_NAME, APP_VERSION } from "./meta";
-import { conversations, dashboardSnapshots, dashboards, dataSources, messages, SIMULATED_SOURCE_ID } from "./schema";
+import { conversationShares, conversations, dashboardSnapshots, dashboards, dataSources, messages, SIMULATED_SOURCE_ID, users } from "./schema";
 import {
   closeSource,
   decodeSecret,
@@ -138,6 +139,8 @@ const ConversationSummary = z
     sourceId: z.string(),
     sourceName: z.string(),
     sourceKind: z.enum(["simulated", "mcp"]),
+    access: z.enum(["owner", "edit", "view"]),
+    ownerName: z.string(),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -168,6 +171,9 @@ const ConversationSchema = z
     id: z.string(),
     title: z.string(),
     ownerId: z.string(),
+    access: z.enum(["owner", "edit", "view"]),
+    canEdit: z.boolean(),
+    owner: z.object({ id: z.string(), name: z.string(), email: z.string() }),
     source: z.object({ id: z.string(), name: z.string(), kind: z.enum(["simulated", "mcp"]) }),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -212,6 +218,8 @@ const DashboardData = z
     queries: z.array(z.object({ id: z.string(), title: z.string() })),
     sourceId: z.string(),
     sourceName: z.string(),
+    access: z.enum(["owner", "edit", "view"]),
+    canEdit: z.boolean(),
     simulated: z.boolean(),
     refreshMinutes: z.number().nullable(),
     snapshot: Snapshot,
@@ -344,6 +352,19 @@ const DictionaryPatch = z
   })
   .openapi("DictionaryPatch");
 
+const SharePermissionSchema = z.enum(["view", "edit"]);
+
+const ShareSummarySchema = z
+  .object({
+    user: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+    permission: SharePermissionSchema,
+    createdAt: z.string(),
+  })
+  .openapi("ShareSummary");
+
+const ShareInput = z.object({ email: z.string().trim().email().max(200), permission: SharePermissionSchema.default("view") }).openapi("ShareInput");
+const SharePatch = z.object({ permission: SharePermissionSchema }).openapi("SharePatch");
+
 const LOGIN_LIMIT = 5;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -376,6 +397,13 @@ const DictionaryParam = z.object({
   dictId: z.string().uuid().openapi({ param: { name: "dictId", in: "path" } }),
 });
 
+const ShareParam = z.object({
+  id: z.string().uuid().openapi({ param: { name: "id", in: "path" } }),
+  userId: z.string().uuid().openapi({ param: { name: "userId", in: "path" } }),
+});
+
+const forbidden = { 403: { description: "Sem permissão.", content: { "application/json": { schema: ErrorSchema } } } };
+
 const dictionaryJson = (d: DictionaryMeta) => ({ ...d, createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt) });
 
 const iso = (d: Date) => d.toISOString();
@@ -401,13 +429,14 @@ const snapshotJson = (s: {
   createdAt: iso(s.createdAt),
 });
 
-async function ownedConversation(c: { req: { param: (name: string) => string } }, userId: string) {
+type ConversationWithAccess = typeof conversations.$inferSelect & { access: Access };
+
+async function conversationForUser(c: { req: { param: (name: string) => string } }, userId: string): Promise<ConversationWithAccess | null> {
   const id = c.req.param("id");
-  const [conv] = await db
-    .select()
-    .from(conversations)
-    .where(and(eq(conversations.id, id), eq(conversations.ownerId, userId)));
-  return conv ?? null;
+  const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
+  if (!conv) return null;
+  const access = await accessTo(userId, id);
+  return access ? { ...conv, access } : null;
 }
 
 const scopesOf = (row: SourceRow) => (row.scopes ?? "").split(/\s+/).filter(Boolean);
@@ -687,7 +716,7 @@ api.openapi(
     request: { params: IdParam, body: { content: { "application/json": { schema: PasswordInput } } } },
     responses: {
       200: { description: "Senha redefinida.", content: { "application/json": { schema: OkSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -938,7 +967,7 @@ api.openapi(
     request: { params: IdParam },
     responses: {
       200: { description: "Fonte.", content: { "application/json": { schema: SourceInfo } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -957,7 +986,7 @@ api.openapi(
     request: { params: IdParam, body: { content: { "application/json": { schema: SourcePatch } } } },
     responses: {
       200: { description: "Fonte atualizada.", content: { "application/json": { schema: SourceSummary } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1011,7 +1040,7 @@ api.openapi(
     responses: {
       200: { description: "Fonte excluída.", content: { "application/json": { schema: OkSchema } } },
       409: { description: "Fonte embutida ou em uso.", content: { "application/json": { schema: ErrorSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1041,7 +1070,7 @@ api.openapi(
     responses: {
       200: { description: "Fonte respondeu.", content: { "application/json": { schema: ProbeResult } } },
       502: { description: "Fonte não respondeu.", content: { "application/json": { schema: ErrorSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1063,7 +1092,7 @@ api.openapi(
     summary: "Inicia o login OAuth de uma fonte",
     request: { params: IdParam },
     responses: {
-      ...paramsError,
+      ...forbidden, ...paramsError,
       200: { description: "URL de consentimento.", content: { "application/json": { schema: z.object({ url: z.string() }) } } },
       400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
       502: { description: "O provedor não respondeu.", content: { "application/json": { schema: ErrorSchema } } },
@@ -1105,7 +1134,7 @@ api.openapi(
     summary: "Desconecta o OAuth de uma fonte",
     request: { params: IdParam },
     responses: {
-      ...paramsError,
+      ...forbidden, ...paramsError,
       200: { description: "Desconectada.", content: { "application/json": { schema: OkSchema } } },
       400: { description: "A fonte não usa OAuth.", content: { "application/json": { schema: ErrorSchema } } },
     },
@@ -1129,7 +1158,7 @@ api.openapi(
     request: { params: IdParam },
     responses: {
       200: { description: "Dicionários.", content: { "application/json": { schema: z.array(DictionaryMetaSchema) } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1151,7 +1180,7 @@ api.openapi(
       200: { description: "Dicionário criado.", content: { "application/json": { schema: DictionaryMetaSchema } } },
       409: { description: "Já existe um dicionário com esse título.", content: { "application/json": { schema: ErrorSchema } } },
       422: { description: "Conteúdo inválido.", content: { "application/json": { schema: ErrorSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1177,7 +1206,7 @@ api.openapi(
     request: { params: DictionaryParam },
     responses: {
       200: { description: "Dicionário.", content: { "application/json": { schema: DictionaryDetailSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1199,7 +1228,7 @@ api.openapi(
       200: { description: "Dicionário atualizado.", content: { "application/json": { schema: DictionaryMetaSchema } } },
       409: { description: "Já existe um dicionário com esse título.", content: { "application/json": { schema: ErrorSchema } } },
       422: { description: "Conteúdo inválido.", content: { "application/json": { schema: ErrorSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1224,7 +1253,7 @@ api.openapi(
     request: { params: DictionaryParam },
     responses: {
       200: { description: "Apagado.", content: { "application/json": { schema: OkSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1249,20 +1278,45 @@ api.openapi(
   }),
   async (c) => {
     const user = currentUser(c);
-    const rows = await db
+    const owned = await db
       .select({ conv: conversations, sourceName: dataSources.name, sourceKind: dataSources.kind })
       .from(conversations)
       .innerJoin(dataSources, eq(conversations.sourceId, dataSources.id))
-      .where(eq(conversations.ownerId, user.id))
-      .orderBy(desc(conversations.updatedAt));
+      .where(eq(conversations.ownerId, user.id));
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const shared = uuid.test(user.id)
+      ? await db
+          .select({ conv: conversations, sourceName: dataSources.name, sourceKind: dataSources.kind, permission: conversationShares.permission })
+          .from(conversationShares)
+          .innerJoin(conversations, eq(conversationShares.conversationId, conversations.id))
+          .innerJoin(dataSources, eq(conversations.sourceId, dataSources.id))
+          .where(eq(conversationShares.userId, user.id))
+      : [];
+
+    const ownerIds = [...new Set([...owned, ...shared].map((row) => row.conv.ownerId))].filter((id) => uuid.test(id));
+    const owners = ownerIds.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ownerIds)) : [];
+    const ownerName = new Map(owners.map((owner) => [owner.id, owner.name]));
+
+    const rows = [
+      ...owned.map(({ conv, sourceName, sourceKind }) => ({ conv, sourceName, sourceKind, access: "owner" as const })),
+      ...shared.map(({ conv, sourceName, sourceKind, permission }) => ({
+        conv,
+        sourceName,
+        sourceKind,
+        access: permission === "edit" ? ("edit" as const) : ("view" as const),
+      })),
+    ].sort((a, b) => b.conv.updatedAt.getTime() - a.conv.updatedAt.getTime());
+
     return c.json(
-      rows.map(({ conv, sourceName, sourceKind }) => ({
+      rows.map(({ conv, sourceName, sourceKind, access }) => ({
         id: conv.id,
         title: conv.title,
         ownerId: conv.ownerId,
+        ownerName: ownerName.get(conv.ownerId) ?? (conv.ownerId === user.id ? user.name : "Outra pessoa"),
         sourceId: conv.sourceId,
         sourceName,
         sourceKind: sourceKind as "simulated" | "mcp",
+        access,
         createdAt: iso(conv.createdAt),
         updatedAt: iso(conv.updatedAt),
       })),
@@ -1283,7 +1337,7 @@ api.openapi(
         content: { "application/json": { schema: z.object({ id: z.string(), sourceId: z.string() }) } },
       },
       422: { description: "Fonte inválida.", content: { "application/json": { schema: ErrorSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1316,13 +1370,14 @@ api.openapi(
           },
         },
       },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
     const user = currentUser(c);
-    const conv = await ownedConversation(c, user.id);
+    const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
     let source: DataSource;
     try {
       source = await getSource(conv.sourceId);
@@ -1351,13 +1406,14 @@ api.openapi(
           },
         },
       },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
     const user = currentUser(c);
-    const conv = await ownedConversation(c, user.id);
+    const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
     let source: DataSource;
     try {
       source = await getSource(conv.sourceId);
@@ -1373,25 +1429,129 @@ api.openapi(
 api.openapi(
   createRoute({
     method: "get",
+    path: "/conversations/{id}/shares",
+    tags: ["Compartilhamento"],
+    summary: "Lista quem tem acesso à conversa (dono)",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Compartilhamentos.", content: { "application/json": { schema: z.array(ShareSummarySchema) } } },
+      ...forbidden,
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const conv = await conversationForUser(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    const shares = await listConversationShares(conv.id);
+    return c.json(shares.map((s) => ({ ...s, createdAt: iso(s.createdAt) })), 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/conversations/{id}/shares",
+    tags: ["Compartilhamento"],
+    summary: "Compartilha a conversa com uma conta (dono)",
+    request: { params: IdParam, body: { content: { "application/json": { schema: ShareInput } } } },
+    responses: {
+      200: { description: "Compartilhamentos atualizados.", content: { "application/json": { schema: z.array(ShareSummarySchema) } } },
+      ...forbidden,
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const conv = await conversationForUser(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    const body = c.req.valid("json");
+    try {
+      await shareConversation(conv.id, body.email, body.permission, user.id);
+      const shares = await listConversationShares(conv.id);
+      return c.json(shares.map((s) => ({ ...s, createdAt: iso(s.createdAt) })), 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível compartilhar." }, 400);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "patch",
+    path: "/conversations/{id}/shares/{userId}",
+    tags: ["Compartilhamento"],
+    summary: "Muda a permissão de uma pessoa (dono)",
+    request: { params: ShareParam, body: { content: { "application/json": { schema: SharePatch } } } },
+    responses: {
+      200: { description: "Compartilhamentos atualizados.", content: { "application/json": { schema: z.array(ShareSummarySchema) } } },
+      ...forbidden,
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const conv = await conversationForUser(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    const { userId } = c.req.valid("param");
+    const ok = await updateConversationShare(conv.id, userId, c.req.valid("json").permission);
+    if (!ok) return c.json({ error: "Não encontrado." }, 404);
+    const shares = await listConversationShares(conv.id);
+    return c.json(shares.map((s) => ({ ...s, createdAt: iso(s.createdAt) })), 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "delete",
+    path: "/conversations/{id}/shares/{userId}",
+    tags: ["Compartilhamento"],
+    summary: "Remove o acesso de uma pessoa (dono)",
+    request: { params: ShareParam },
+    responses: {
+      200: { description: "Compartilhamentos atualizados.", content: { "application/json": { schema: z.array(ShareSummarySchema) } } },
+      ...forbidden,
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const conv = await conversationForUser(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    const { userId } = c.req.valid("param");
+    const ok = await removeConversationShare(conv.id, userId);
+    if (!ok) return c.json({ error: "Não encontrado." }, 404);
+    const shares = await listConversationShares(conv.id);
+    return c.json(shares.map((s) => ({ ...s, createdAt: iso(s.createdAt) })), 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
     path: "/conversations/{id}",
     tags: ["Conversas"],
     summary: "Abre uma conversa com mensagens e dashboards",
     request: { params: IdParam },
     responses: {
       200: { description: "Conversa.", content: { "application/json": { schema: ConversationSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
     const user = currentUser(c);
-    const { id } = c.req.valid("param");
-    const [row] = await db
-      .select({ conv: conversations, source: dataSources })
-      .from(conversations)
-      .innerJoin(dataSources, eq(conversations.sourceId, dataSources.id))
-      .where(and(eq(conversations.id, id), eq(conversations.ownerId, user.id)));
-    if (!row) return c.json({ error: "Não encontrado." }, 404);
-    const conv = row.conv;
+    const conv = await conversationForUser(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    const [source] = await db.select().from(dataSources).where(eq(dataSources.id, conv.sourceId));
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const [owner] = uuid.test(conv.ownerId)
+      ? await db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(eq(users.id, conv.ownerId))
+      : [];
+    if (!source) return c.json({ error: "Fonte não encontrada." }, 404);
 
     const msgs = await db
       .select({
@@ -1422,7 +1582,10 @@ api.openapi(
         id: conv.id,
         title: conv.title,
         ownerId: conv.ownerId,
-        source: { id: row.source.id, name: row.source.name, kind: row.source.kind as "simulated" | "mcp" },
+        access: conv.access,
+        canEdit: conv.access !== "view",
+        owner: owner ?? { id: conv.ownerId, name: "Outra pessoa", email: "" },
+        source: { id: source.id, name: source.name, kind: source.kind as "simulated" | "mcp" },
         createdAt: iso(conv.createdAt),
         updatedAt: iso(conv.updatedAt),
         messages: msgs.map((m) => ({
@@ -1455,12 +1618,13 @@ api.openapi(
       params: IdParam,
       body: { content: { "application/json": { schema: z.object({ title: z.string().trim().min(1).max(120) }) } } },
     },
-    responses: { 200: { description: "Renomeada.", content: { "application/json": { schema: OkSchema } } }, ...paramsError },
+    responses: { 200: { description: "Renomeada.", content: { "application/json": { schema: OkSchema } } }, ...forbidden, ...paramsError },
   }),
   async (c) => {
     const user = currentUser(c);
-    const conv = await ownedConversation(c, user.id);
+    const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
     const body = c.req.valid("json");
     await db.update(conversations).set({ title: body.title, updatedAt: new Date() }).where(eq(conversations.id, conv.id));
     return c.json({ ok: true }, 200);
@@ -1474,12 +1638,13 @@ api.openapi(
     tags: ["Conversas"],
     summary: "Apaga a conversa com tudo dentro",
     request: { params: IdParam },
-    responses: { 200: { description: "Apagada.", content: { "application/json": { schema: OkSchema } } }, ...paramsError },
+    responses: { 200: { description: "Apagada.", content: { "application/json": { schema: OkSchema } } }, ...forbidden, ...paramsError },
   }),
   async (c) => {
     const user = currentUser(c);
-    const conv = await ownedConversation(c, user.id);
+    const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access !== "owner") return c.json({ error: "Só o dono pode apagar a conversa." }, 403);
     await db.delete(conversations).where(eq(conversations.id, conv.id));
     return c.json({ ok: true }, 200);
   },
@@ -1497,13 +1662,14 @@ api.openapi(
         description: "Apagada.",
         content: { "application/json": { schema: z.object({ ok: z.boolean(), deletedDashboards: z.array(z.string()) }) } },
       },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
     const user = currentUser(c);
-    const conv = await ownedConversation(c, user.id);
+    const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
     const { mid } = c.req.valid("param");
     const removed = await db
       .delete(messages)
@@ -1531,13 +1697,14 @@ api.openapi(
     },
     responses: {
       200: { description: "Fluxo de eventos (text, status, dashboard, error, done).", content: { "text/event-stream": { schema: z.string() } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
     const user = currentUser(c);
-    const conv = await ownedConversation(c, user.id);
+    const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
     const body = c.req.valid("json");
     const signal = c.req.raw.signal;
     return streamSSE(c, async (stream) => {
@@ -1567,7 +1734,7 @@ api.openapi(
     request: { params: IdParam },
     responses: {
       200: { description: "Dashboard.", content: { "application/json": { schema: DashboardData } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1601,6 +1768,8 @@ api.openapi(
         queries: dash.queries.map((q) => ({ id: q.id, title: q.title })),
         sourceId: dash.sourceId,
         sourceName: dash.sourceName,
+        access: dash.access,
+        canEdit: dash.access !== "view",
         simulated: source?.simulated ?? false,
         refreshMinutes: dash.refreshMinutes,
         snapshot: snapshotJson(snap),
@@ -1640,7 +1809,7 @@ api.openapi(
           },
         },
       },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1649,6 +1818,7 @@ api.openapi(
     const dash = await dashboardForUser(id, user.id);
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
     const body = c.req.valid("json");
+    if (body.save && dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
     try {
       const snap = await refreshDashboard(dash.id, user.id, body.params, body.save, body.label);
       return c.json(
@@ -1677,7 +1847,7 @@ api.openapi(
         description: "Intervalo alterado.",
         content: { "application/json": { schema: z.object({ refreshMinutes: z.number().nullable() }) } },
       },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1686,6 +1856,7 @@ api.openapi(
     const dash = await dashboardForUser(id, user.id);
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
     const body = c.req.valid("json");
+    if (dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
     await db.update(dashboards).set({ refreshMinutes: body.refreshMinutes }).where(eq(dashboards.id, dash.id));
     return c.json({ refreshMinutes: body.refreshMinutes }, 200);
   },
@@ -1698,13 +1869,14 @@ api.openapi(
     tags: ["Dashboards"],
     summary: "Apaga a dashboard com todas as versões",
     request: { params: IdParam },
-    responses: { 200: { description: "Apagada.", content: { "application/json": { schema: OkSchema } } }, ...paramsError },
+    responses: { 200: { description: "Apagada.", content: { "application/json": { schema: OkSchema } } }, ...forbidden, ...paramsError },
   }),
   async (c) => {
     const user = currentUser(c);
     const { id } = c.req.valid("param");
     const dash = await dashboardForUser(id, user.id);
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
+    if (dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
     await db.delete(dashboards).where(eq(dashboards.id, dash.id));
     await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, dash.conversationId));
     return c.json({ ok: true }, 200);
@@ -1736,7 +1908,7 @@ api.openapi(
           },
         },
       },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1745,6 +1917,7 @@ api.openapi(
     const dash = await dashboardForUser(id, user.id);
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
     const body = c.req.valid("json");
+    if (dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
     try {
       const snap = await freezeDashboard(dash.id, user.id, body.params, body.label);
       return c.json(
@@ -1776,7 +1949,7 @@ api.openapi(
         description: "Versões atualizadas.",
         content: { "application/json": { schema: z.object({ snapshots: z.array(SnapshotMeta) }) } },
       },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1785,6 +1958,7 @@ api.openapi(
     const dash = await dashboardForUser(id, user.id);
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
     const body = c.req.valid("json");
+    if (dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
     const updated = await db
       .update(dashboardSnapshots)
       .set({ label: body.label })
@@ -1808,7 +1982,7 @@ api.openapi(
         content: { "application/json": { schema: z.object({ snapshots: z.array(SnapshotMeta) }) } },
       },
       409: { description: "É a última versão.", content: { "application/json": { schema: ErrorSchema } } },
-      ...paramsError,
+      ...forbidden, ...paramsError,
     },
   }),
   async (c) => {
@@ -1816,6 +1990,7 @@ api.openapi(
     const { id, sid } = c.req.valid("param");
     const dash = await dashboardForUser(id, user.id);
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
+    if (dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
     const all = await snapshotsOf(dash.id);
     if (!all.some((s) => s.id === sid)) return c.json({ error: "Não encontrado." }, 404);
     if (all.length <= 1) return c.json({ error: "Não dá para excluir a única versão da dashboard." }, 409);

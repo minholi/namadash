@@ -152,10 +152,11 @@ type QueryDef = {
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` (público, devolve `user` e `hasUsers`).
 - Rotas públicas: health, config, docs/OpenAPI, auth e callbacks OAuth. As demais exigem sessão.
 - `admin` gerencia fontes, dicionários e usuários; `member` lê fontes, usa o chat e cria conversas.
+- `conversation_shares` guarda acesso `view`/`edit` por conversa e usuário. O dono (`conversations.ownerId`) é o único que exclui a conversa e gerencia compartilhamentos; `edit` participa do chat e altera dashboards; `view` só lê e gera prévias.
 - `GET/POST /api/users` e `POST /api/users/:id/password` são exclusivos de admin. `POST /api/auth/password` troca a própria senha e renova a sessão atual.
 - Login com 5 falhas em 15 minutos responde 429 (limite em memória por IP + e-mail).
 - Testes usam `AUTH_TEST_BYPASS=1` no Vitest para não repetir login em toda suíte; testes de auth desligam o bypass.
-- Criação de usuários é feita pelo admin com senha temporária; não há convite por e-mail. Reset de senha e rate limit de login já existem. Ainda faltam compartilhamento e tokens por pessoa.
+- Criação de usuários é feita pelo admin com senha temporária; não há convite por e-mail. Reset de senha, rate limit e compartilhamento de conversas já existem. Ainda faltam tokens MCP por pessoa e auditoria.
 
 ## Dicionários de dados
 
@@ -270,6 +271,11 @@ DELETE /api/conversations/:id
 DELETE /api/conversations/:id/messages/:mid
 POST   /api/conversations/:id/messages      # SSE
 POST   /api/conversations/:id/catalogo      # dashboard de catálogo (fonte simulada)
+
+GET    /api/conversations/:id/shares
+POST   /api/conversations/:id/shares
+PATCH  /api/conversations/:id/shares/:userId
+DELETE /api/conversations/:id/shares/:userId
 
 GET    /api/dashboards/:id
 PATCH  /api/dashboards/:id

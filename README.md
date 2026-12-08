@@ -95,6 +95,16 @@ Se a conexão falhar, a tela mostra o motivo devolvido pelo provedor. **Desconec
 
 Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.
 
+## Compartilhar uma conversa
+
+O dono da conversa clica no ícone de **compartilhar** no cabeçalho e informa o e-mail de uma conta já existente, com permissão de **leitura** ou **edição**.
+
+- **Leitura:** abre a conversa, vê mensagens e dashboards, aplica filtros e gera prévias; não envia mensagens, não salva versões, não congela e não apaga nada.
+- **Edição:** participa do chat, renomeia a conversa e altera dashboards.
+- **Dono:** único que pode excluir a conversa ou gerenciar quem tem acesso.
+- A conversa compartilhada aparece na lista com o nome de quem compartilhou e o nível de acesso.
+- Só contas existentes podem ser compartilhadas; o admin cria a conta antes em **Usuários**.
+
 ## Usuários e senhas
 
 Administradores têm acesso a **Usuários** no cabeçalho do app:

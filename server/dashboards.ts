@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { checkComponents } from "./catalogo";
 import { assertReadOnly, getSource, paramRefsOf, placeholdersOf, type DataSource } from "./sources";
+import { accessTo, type Access } from "./sharing";
 import { db } from "./db";
 import { conversations, dashboardSnapshots, dashboards, REFRESH_MINUTES, SIMULATED_SOURCE_ID, type ParamDef, type QueryDef } from "./schema";
 
@@ -310,11 +311,11 @@ export async function snapshotsOf(dashboardId: string) {
     .orderBy(desc(dashboardSnapshots.seq));
 }
 
-export async function dashboardForUser(dashboardId: string, userId: string) {
-  const [row] = await db
-    .select({ dash: dashboards })
-    .from(dashboards)
-    .innerJoin(conversations, eq(dashboards.conversationId, conversations.id))
-    .where(and(eq(dashboards.id, dashboardId), eq(conversations.ownerId, userId)));
-  return row?.dash ?? null;
+export type DashboardWithAccess = typeof dashboards.$inferSelect & { access: Access };
+
+export async function dashboardForUser(dashboardId: string, userId: string): Promise<DashboardWithAccess | null> {
+  const [row] = await db.select().from(dashboards).where(eq(dashboards.id, dashboardId));
+  if (!row) return null;
+  const access = await accessTo(userId, row.conversationId);
+  return access ? { ...row, access } : null;
 }
