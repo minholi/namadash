@@ -238,6 +238,8 @@ Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem a
 
 **Convites e auditoria:** `POST /api/invites` (admin) gera um token de uso único; `GET/POST /api/invites/{token}` são públicos. `acceptInvite` marca o convite antes de criar a conta para impedir uso duplo. `audit_log` é gravado pelo middleware em mutações autenticadas e explicitamente em login/aceite de convite; o admin lê em `GET /api/audit` e na tela `/auditoria`. Não logue senhas, tokens ou conteúdo de mensagens.
 
+**Menu da conta:** o rodapé do sidebar usa `AccountMenu`: uma linha compacta com avatar, nome, e-mail e engrenagem. O painel abre acima, fecha com `Esc`/clique fora e devolve o foco ao gatilho. Itens de admin (usuários/auditoria) só aparecem para `admin`.
+
 **Acessibilidade:** o app tem skip link, foco visível, diálogos nativos com retorno de foco, diálogos de compartilhamento com `Esc`/retorno de foco e contraste validado em claro/escuro. As abas do A2UI rolam no eixo X em containers estreitos (`.dashboard-canvas .a2ui-tab-bar`). O layout deve continuar sem overflow de 320px a 1440px; auditorias com `axe-core` (WCAG 2.1 A/AA) devem passar nas telas principais e no catálogo.
 
 **Animação:** os gráficos usam `chartAnimation()` de `src/a2ui/shared.tsx`: 500ms, `isAnimationActive="auto"` (o Recharts respeita `prefers-reduced-motion`) e desligamento automático em séries grandes. `useChartRows()` memoiza a conversão numérica para o Recharts não reanimar em re-renders de chat, tema ou resize. Cards usam um fade de opacidade de 320ms, só em `prefers-reduced-motion: no-preference`.

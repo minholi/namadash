@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, KeyRound, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, ScrollText, Share2, Sun, Trash2, Users } from "lucide-react";
+import { BarChart3, Database, LayoutGrid, Loader2, Maximize2, Menu, MessageSquare, Minimize2, PanelLeft, Share2, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
+import { AccountMenu } from "@/components/AccountMenu";
 import { AuthPage } from "@/components/AuthPage";
 import { ChatPane } from "@/components/ChatPane";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -373,47 +374,16 @@ export default function App() {
 
   const themeLabel = preference === "system" ? "Tema do sistema" : preference === "light" ? "Tema claro" : "Tema escuro";
   const sidebarFooter = (
-    <div className="space-y-1">
-      <div className="mb-2 flex items-center gap-2 rounded-lg bg-muted/50 p-2">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Users className="size-3.5" />
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-foreground">{user.name}</p>
-          <p className="truncate text-[10px] text-muted-foreground" title={user.email}>
-            {user.email}
-          </p>
-        </div>
-      </div>
-      <Link to="/compartilhados" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
-        <Share2 />
-        Compartilhados comigo
-      </Link>
-      {user.role === "admin" && (
-        <>
-          <Link to="/usuarios" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
-            <Users />
-            Gerenciar usuários
-          </Link>
-          <Link to="/auditoria" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
-            <ScrollText />
-            Auditoria
-          </Link>
-        </>
-      )}
-      <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setPasswordOpen(true)}>
-        <KeyRound />
-        Trocar senha
-      </Button>
-      <Button variant="ghost" size="sm" className="w-full justify-start" onClick={cycleTheme} title={themeLabel}>
-        {preference === "system" ? <Monitor /> : theme === "dark" ? <Moon /> : <Sun />}
-        {themeLabel}
-      </Button>
-      <Button variant="ghost" size="sm" className="w-full justify-start text-primary" onClick={logout}>
-        <LogOut />
-        Sair
-      </Button>
-    </div>
+    <AccountMenu
+      user={user}
+      theme={theme}
+      preference={preference}
+      themeLabel={themeLabel}
+      onTheme={cycleTheme}
+      onPassword={() => setPasswordOpen(true)}
+      onLogout={logout}
+      onNavigate={() => setMenu(false)}
+    />
   );
 
   const controls = conv && (

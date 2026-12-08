@@ -208,6 +208,10 @@ Em **Usuários → Convidar**, o admin gera um link de uso único (7 dias) para 
 
 Em **Auditoria** (admin), ficam registradas mutações da API, criação/aceite de convites e tentativas de login. O registro guarda autor, ação, caminho, status e IP — nunca senha, token ou conteúdo de mensagem.
 
+## Menu da conta
+
+O rodapé da lista de conversas é compacto: mostra avatar, nome, e-mail e uma engrenagem. Ao clicar, o menu abre acima com **Compartilhados comigo**, itens de administração (quando aplicável), **Trocar senha**, tema e **Sair**. Ele fecha com `Esc`, clique fora ou ao escolher uma ação.
+
 ## Acessibilidade e responsividade
 
 - Link **Pular para o conteúdo** no início do app e foco visível nos controles.
