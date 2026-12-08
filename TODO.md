@@ -185,7 +185,7 @@ Objetivo: deixar a v1 confiável e fácil de operar.
 - [x] Teto de custo/tokens de IA por dia, configurável
 - [x] `ai_runs` com modelo, tokens, latência, ferramentas e erros
 - [x] Timeouts e limites de tamanho para chamadas MCP
-- [ ] Cliente TypeScript gerado do OpenAPI no front
+- [x] Cliente TypeScript gerado do OpenAPI no front
 - [x] Testes de contrato para respostas (campos internos nunca vazam)
 - [x] Testes de SSE e cancelamento de requisição
 - [ ] Revisão de acessibilidade e responsividade

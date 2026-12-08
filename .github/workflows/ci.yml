@@ -20,6 +20,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run api:types
+      - run: git diff --exit-code src/lib/api-schema.d.ts
       - run: npm test
       - run: npm run build
 

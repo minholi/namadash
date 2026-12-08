@@ -1,3 +1,5 @@
+import type { components } from "./api-schema";
+
 export type SourceTool = {
   name: string;
   description: string;
@@ -9,23 +11,7 @@ export type SourceTool = {
 export type SourceKind = "simulated" | "mcp";
 export type SourceAuth = "none" | "bearer" | "oauth";
 
-export type SourceSummary = {
-  id: string;
-  name: string;
-  kind: SourceKind;
-  profile: string;
-  url: string | null;
-  auth: SourceAuth;
-  scopes: string[];
-  enabled: boolean;
-  origin: string;
-  hasSecret: boolean;
-  isDefault: boolean;
-  connected: boolean;
-  error?: string;
-  createdAt: string;
-  updatedAt: string;
-};
+export type SourceSummary = components["schemas"]["SourceSummary"];
 
 export type SourceInfo = {
   id: string;

@@ -37,6 +37,7 @@ A tela abre em `http://localhost:5173`. A API usa a porta `8787` e o Vite encami
 | `npm run typecheck` | Verificação de tipos |
 | `npm test` | Testes com Vitest |
 | `npm run db:generate` | Gera migração a partir do schema |
+| `npm run api:types` | Gera `src/lib/api-schema.d.ts` a partir do OpenAPI |
 | `npm run db:backup` | Exporta o PGlite local para `.data/backups/*.tar.gz` |
 | `npm run db:restore -- arquivo` | Restaura um backup do PGlite |
 

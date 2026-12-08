@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, ArrowLeft, Loader2, Plus, ShieldCheck, UserPlu
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { apiClient } from "@/lib/apiClient";
 import type { UsageSummary, UserSummary } from "@/lib/types";
 import { useModalDialog } from "@/lib/useModalDialog";
 import { cn } from "@/lib/utils";
@@ -15,7 +16,15 @@ export function UsersPage() {
   const [resetting, setResetting] = useState<UserSummary | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<UserSummary[]>("/api/users"), retry: false });
-  const usage = useQuery({ queryKey: ["usage", 7], queryFn: () => api<UsageSummary>("/api/admin/usage?days=7"), retry: false });
+  const usage = useQuery({
+    queryKey: ["usage", 7],
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET("/api/admin/usage", { params: { query: { days: 7 } } });
+      if (error || !data) throw new Error(error?.error ?? `Não foi possível carregar o uso (${response.status}).`);
+      return data;
+    },
+    retry: false,
+  });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["users"] });
 
   return (

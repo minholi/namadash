@@ -228,6 +228,8 @@ Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem a
 
 **Modo demonstração:** sem `OPENAI_API_KEY`, o chat publica um exemplo adequado à fonte (`simulated` ou Banco Mundial/Data360). O botão "Criar dashboard de exemplo" usa o mesmo caminho (`publishDemo`) e funciona mesmo com a chave configurada. Novas fontes podem ganhar um exemplo em `server/demo.ts`.
 
+**Contrato tipado:** `npm run api:types` gera `src/lib/api-schema.d.ts` a partir de `/api/openapi.json`, usando PGlite em memória para não disputar o banco local. O front usa os tipos gerados em `src/lib/types.ts` e tem um cliente tipado em `src/lib/apiClient.ts` (`openapi-fetch`); o wrapper `api<T>()` continua para chamadas legadas. O CI regenera e falha se o arquivo estiver desatualizado.
+
 **Catálogo visual:** `POST /api/conversations/:id/catalogo` publica `server/catalog-demo.ts` em uma conversa da fonte simulada. Ele usa todos os componentes do catálogo A2UI, em abas, para conferir o desenho de cada gráfico. A tela inicial e o estado vazio da dashboard têm o botão correspondente.
 
 **Narrativa da análise:** o prompt pede um plano curto antes das ferramentas, exploração de relações (período, canal, região, produto, meta), datas legíveis, 2–4 `Insight` na dashboard e 2–3 `Button` de aprofundamento. Depois de publicar, o chat deve trazer 3–5 achados e limitações, não apenas um resumo.
