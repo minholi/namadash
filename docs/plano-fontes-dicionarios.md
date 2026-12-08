@@ -23,7 +23,7 @@
 | 1 | Semear a Metabase atual a partir do `.env` e migrar conversas/dashboards? | Sim (explicado na seção 3.6) |
 | 2 | Onde ficam os dicionários? | `/fontes/:id/dicionarios` |
 | 3 | Teto de injeção automática? | 12.000 caracteres por turno |
-| 4 | Limite por documento? | 50 KB de Markdown; upload de até 200 KB |
+| 4 | Limite por documento? | 100 KB de Markdown; upload de até 200 KB |
 
 ---
 

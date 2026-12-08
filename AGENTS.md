@@ -160,7 +160,7 @@ type QueryDef = {
 
 ## Dicionários de dados
 
-Cada fonte pode ter vários documentos Markdown em `data_dictionaries` (`source_id`, `title`, `scope`, `content`, `active`). O título é único por fonte; o conteúdo é limitado a 50 mil caracteres.
+Cada fonte pode ter vários documentos Markdown em `data_dictionaries` (`source_id`, `title`, `scope`, `content`, `active`). O título é único por fonte; o conteúdo é limitado a 100 mil caracteres.
 
 - CRUD em `/api/sources/:id/dictionaries`.
 - A tela é `/fontes/:id/dicionarios`, com editor e prévia GFM via `react-markdown` + `remark-gfm`, sem HTML cru.

@@ -5,7 +5,7 @@ import { dataDictionaries } from "./schema";
 // Dicionários em Markdown: a equipe explica o significado dos dados e a IA usa como referência.
 // Documents pequenos entram inteiros no prompt; acima do teto, a IA lê sob demanda.
 
-export const MAX_DICTIONARY_CHARS = 50_000;
+export const MAX_DICTIONARY_CHARS = 100_000;
 export const DICTIONARY_INLINE_BUDGET = 12_000;
 export const DICTIONARY_READ_LIMIT = 20_000;
 

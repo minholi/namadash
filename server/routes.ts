@@ -338,7 +338,7 @@ const DictionaryInput = z
   .object({
     title: z.string().trim().min(1).max(120),
     scope: z.string().trim().max(120).nullish(),
-    content: z.string().min(1).max(50_000),
+    content: z.string().min(1).max(100_000),
     active: z.boolean().default(true),
   })
   .openapi("DictionaryInput");
@@ -347,7 +347,7 @@ const DictionaryPatch = z
   .object({
     title: z.string().trim().min(1).max(120).optional(),
     scope: z.string().trim().max(120).nullable().optional(),
-    content: z.string().min(1).max(50_000).optional(),
+    content: z.string().min(1).max(100_000).optional(),
     active: z.boolean().optional(),
   })
   .openapi("DictionaryPatch");

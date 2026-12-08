@@ -165,7 +165,7 @@ Objetivo: sair do `.env` como configuração única e permitir várias fontes ca
 
 Objetivo: permitir que a equipe explique o significado dos dados em Markdown, por fonte, sem depender do MCP.
 
-- [x] CRUD de `data_dictionaries` por fonte (título único, escopo, ativo, limite de 50 KB)
+- [x] CRUD de `data_dictionaries` por fonte (título único, escopo, ativo, limite de 100 KB)
 - [x] Página `/fontes/:id/dicionarios` com lista, editor e preview Markdown (GFM, sem HTML cru)
 - [x] Upload de um ou vários `.md`, download e ativar/desativar
 - [x] Injeção automática até 12.000 caracteres no prompt, rotulada como referência (não instrução)

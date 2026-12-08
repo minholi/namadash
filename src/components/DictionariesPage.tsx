@@ -34,7 +34,7 @@ type Draft = {
   active: boolean;
 };
 
-const MAX_CONTENT = 50_000;
+const MAX_CONTENT = 100_000;
 const MAX_UPLOAD = 200 * 1024;
 
 const blankDraft = (): Draft => ({ title: "", scope: "", content: "# Novo dicionário\n\n", active: true });
@@ -92,7 +92,7 @@ export function DictionariesPage() {
     if (!draft) return;
     if (!draft.title.trim()) return setNotice({ ok: false, text: "Dê um título ao dicionário." });
     if (!draft.content.trim()) return setNotice({ ok: false, text: "O dicionário está vazio." });
-    if (draft.content.length > MAX_CONTENT) return setNotice({ ok: false, text: "O documento passa de 50 mil caracteres." });
+    if (draft.content.length > MAX_CONTENT) return setNotice({ ok: false, text: "O documento passa de 100 mil caracteres." });
     setSaving(true);
     setNotice(null);
     try {
@@ -174,7 +174,7 @@ export function DictionariesPage() {
       }
       const content = await file.text();
       if (content.length > MAX_CONTENT) {
-        errors.push(`${file.name}: o texto passa de 50 mil caracteres. Divida em mais de um documento.`);
+        errors.push(`${file.name}: o texto passa de 100 mil caracteres. Divida em mais de um documento.`);
         continue;
       }
       try {
@@ -368,7 +368,7 @@ export function DictionariesPage() {
                   Ativo na IA
                 </label>
                 <span className={cn("text-xs", draft.content.length > MAX_CONTENT ? "text-primary" : "text-muted-foreground")}>
-                  {draft.content.length.toLocaleString("pt-BR")} / 50.000
+                  {draft.content.length.toLocaleString("pt-BR")} / 100.000
                 </span>
                 <div className="ml-auto flex items-center gap-1.5">
                   <Button size="sm" variant="ghost" onClick={download} title="Baixar como .md">

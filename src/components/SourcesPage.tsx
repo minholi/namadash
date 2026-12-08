@@ -156,8 +156,7 @@ export function SourcesPage() {
         <div className="flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/5 p-3 text-sm text-primary" role="note">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" />
           <p>
-            Esta versão ainda não tem login. Cadastre fontes e tokens apenas no seu ambiente local; antes de publicar, a autenticação de usuários precisa
-            entrar.
+            A gestão de fontes é restrita a administradores. Os tokens são criptografados no banco e nunca voltam para o navegador.
           </p>
         </div>
 

@@ -60,9 +60,9 @@ describe("CRUD de dicionários", () => {
     expect((await call("DELETE", `/api/sources/${b}/dictionaries/${created.body.id}`)).status).toBe(404);
   });
 
-  it("recusa documento acima de 50 mil caracteres", async () => {
+  it("recusa documento acima de 100 mil caracteres", async () => {
     const id = await source("Fonte grande", "https://big.example.com/mcp");
-    const r = await call("POST", `/api/sources/${id}/dictionaries`, { title: "Grande", content: "x".repeat(50_001) });
+    const r = await call("POST", `/api/sources/${id}/dictionaries`, { title: "Grande", content: "x".repeat(100_001) });
     expect(r.status).toBe(422);
   });
 });

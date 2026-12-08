@@ -150,7 +150,7 @@ O MCP descreve a estrutura (databases, tabelas, colunas), mas não o significado
 
 - Vários documentos por fonte, com título único, escopo opcional e ativar/desativar.
 - Editor com prévia Markdown (tabelas incluídas) e upload de um ou vários `.md`.
-- Download do documento e limite de 50 mil caracteres por documento (200 KB por arquivo enviado).
+- Download do documento e limite de 100 mil caracteres por documento (200 KB por arquivo enviado).
 - Documentos ativos até 12 mil caracteres entram inteiros no prompt, rotulados como **referência** (não instrução).
 - Acima disso, entra um catálogo e a IA usa a ferramenta `read_data_dictionary` para ler o documento certo antes de escrever SQL.
 - A ferramenta só lê documentos ativos da fonte daquela conversa; não cruza fontes.
