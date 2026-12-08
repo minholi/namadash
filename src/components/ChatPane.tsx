@@ -57,7 +57,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3" aria-busy={busy}>
+      <div className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain p-3" aria-busy={busy}>
         {messages.length === 0 && (
           <div className="space-y-4 pt-4 text-sm text-muted-foreground">
             <div className="flex items-start gap-2.5">
@@ -104,7 +104,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
             <div className={cn("flex min-w-0 max-w-[88%] flex-col gap-1", m.role === "user" ? "items-end" : "items-start")}>
               <div
                 className={cn(
-                  "min-w-0 px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]",
+                  "min-w-0 max-w-full px-3.5 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]",
                   m.role === "user"
                     ? "rounded-2xl rounded-br-md bg-primary text-primary-foreground shadow-sm"
                     : "rounded-2xl rounded-bl-md border border-border/70 bg-card shadow-sm",
