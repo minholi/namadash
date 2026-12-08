@@ -224,6 +224,8 @@ Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem a
 
 **Narrativa da análise:** o prompt pede um plano curto antes das ferramentas, exploração de relações (período, canal, região, produto, meta), datas legíveis, 2–4 `Insight` na dashboard e 2–3 `Button` de aprofundamento. Depois de publicar, o chat deve trazer 3–5 achados e limitações, não apenas um resumo.
 
+**Limite de etapas:** o loop de ferramentas do chat usa `CHAT_MAX_STEPS` (padrão 40). Quando faltam 3 etapas, o modelo recebe um aviso para publicar e finalizar; se o limite acabar, a mensagem salva explica o motivo e como continuar. Também registra no log cada ferramenta (etapa, duração e erro) e o motivo de uma parada por limite ou desconexão.
+
 ## Rotas planejadas
 
 ```text

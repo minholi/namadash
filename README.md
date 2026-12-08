@@ -53,6 +53,8 @@ Variáveis que continuam sendo de servidor:
 ```dotenv
 OPENAI_API_KEY=
 OPENAI_MODEL=
+# Limite de etapas de ferramentas por resposta (padrão: 40). Ao chegar perto, a IA é avisada para publicar e fechar a análise.
+CHAT_MAX_STEPS=
 PUBLIC_URL=http://localhost:5173
 MCP_TOKEN_KEY=                 # 32 bytes em base64; criptografa tokens e segredos
 DATABASE_URL=                  # vazio no local: usa PGlite
@@ -143,6 +145,8 @@ O catálogo é organizado em abas (Resumo, Tendências, Distribuições, Fluxos 
 A IA é instruída a **planejar antes de consultar**: escreve 1–2 frases com o recorte que vai investigar, procura relações entre período, canal, região, produto e meta, confere os números e só então publica.
 
 Nas dashboards, o padrão é: título com a conclusão, subtítulo com período/fonte, indicadores, **Insights** com os achados, gráficos que sustentam a leitura, tabela de detalhe e **botões de aprofundamento**. As datas devem chegar à tela em formato brasileiro, não ISO. No chat, a resposta traz 3–5 achados de negócio, limitações e próximos passos — não só “dashboard publicada”.
+
+Cada resposta tem um orçamento de etapas de ferramentas (`CHAT_MAX_STEPS`, padrão **40**). Perto do fim, a IA recebe um aviso para parar de explorar, publicar o que já confirmou e fechar a resposta. Se o limite for atingido, a conversa explica o que aconteceu e como continuar — em vez de terminar no meio de uma frase.
 
 ## Dicionários de dados
 

@@ -7,11 +7,13 @@ import { getSource, NotConnectedError } from "./sources";
 import type { DataSource } from "./sources";
 import { publishDashboard } from "./dashboards";
 import { db } from "./db";
+import { logger } from "./logger";
 import { conversations, dashboards, messages } from "./schema";
 
 // Chave e modelo vêm do ambiente. Sem chave, o app roda em modo demonstração.
 const MODEL = process.env.OPENAI_MODEL ?? "gpt-6-luna";
-const MAX_STEPS = 20;
+const configuredSteps = Number(process.env.CHAT_MAX_STEPS ?? 40);
+const MAX_STEPS = Number.isFinite(configuredSteps) && configuredSteps >= 1 ? Math.floor(configuredSteps) : 40;
 
 export type ChatEvent =
   | { type: "text"; delta: string }
@@ -21,6 +23,9 @@ export type ChatEvent =
   | { type: "done"; demo: boolean };
 
 type Emit = (event: ChatEvent) => void;
+
+/** A resposta da IA começou a chegar, mas o stream terminou sem o evento de conclusão. */
+class StreamInterruptedError extends Error {}
 
 type ToolDef = {
   name: string;
@@ -228,6 +233,7 @@ ${discovery}
 4. Mensagens que começam com "[Ação na dashboard]" vêm de um clique em um botão da dashboard: trate como um pedido de aprofundamento e atualize ou crie a dashboard.
 5. Nunca invente números. Só use o que as consultas devolveram. Se uma pergunta não puder ser respondida com os dados, diga o que falta.
 5b. Atualização automática: só passe refreshMinutes quando a pessoa pedir (ex.: "atualize a cada hora" → 60; "congela os números" → null). A pessoa também pode mudar isso no painel da dashboard.
+5c. Orçamento de ferramentas: você tem no máximo ${MAX_STEPS} etapas nesta resposta. Ao se aproximar do limite, pare de explorar, publique a dashboard com o que já confirmou e finalize com os achados e as limitações.
 6. FONTE DOS DADOS: ${source.simulated ? "SIMULADA (dados fictícios para teste). Avise a pessoa disso na primeira resposta com números." : "a fonte MCP conectada, com as permissões da própria pessoa."}
 ${mcp ? "\nNa fonte MCP, ignore {{nome}} dentro de args de ferramentas; use {\"$param\":\"nome\"} para filtros." : ""}
 
@@ -353,46 +359,96 @@ export async function chatTurn(conversationId: string, userId: string, userText:
         strict: false,
       }));
 
+      let stoppedAtLimit = true;
+      let published = false;
       for (let step = 0; step < MAX_STEPS && !aborted(); step++) {
+        if (step > 0) ctx.emit({ type: "status", text: "Analisando os resultados…" });
         const stream = await client.responses.create({ model: MODEL, instructions, input, tools, stream: true });
         let output: OpenAI.Responses.ResponseOutputItem[] = [];
+        let completed = false;
         for await (const event of stream) {
           if (event.type === "response.output_text.delta") say(event.delta);
-          else if (event.type === "response.completed") output = event.response.output;
-          else if (event.type === "response.failed" || event.type === "response.incomplete") {
-            throw new Error(`resposta ${event.type}: ${event.response.error?.message ?? event.response.incomplete_details?.reason ?? ""}`);
+          else if (event.type === "response.completed") {
+            output = event.response.output;
+            completed = true;
+          } else if (event.type === "response.incomplete") {
+            throw new StreamInterruptedError(event.response.incomplete_details?.reason ?? "resposta incompleta");
+          } else if (event.type === "error") {
+            throw new Error(`resposta error: ${event.message || event.code || ""}`);
+          } else if (event.type === "response.failed") {
+            throw new Error(`resposta failed: ${event.response.error?.message ?? ""}`);
           }
         }
+        // Sem "response.completed", o stream foi cortado (proxy, rede ou provedor). Não trate como resposta final.
+        if (!completed) throw new StreamInterruptedError("stream terminou sem conclusão");
         const calls = output.filter((o): o is OpenAI.Responses.ResponseFunctionToolCall => o.type === "function_call");
-        if (calls.length === 0) break;
+        if (calls.length === 0) {
+          stoppedAtLimit = false;
+          break;
+        }
 
         // Devolve tudo o que o modelo produziu (raciocínio incluído) e depois o resultado de cada ferramenta.
         input.push(...(output as OpenAI.Responses.ResponseInputItem[]));
         for (const call of calls) {
           let result: { content: string; isError: boolean };
+          const startedAt = Date.now();
           try {
             result = await runTool(call.name, JSON.parse(call.arguments || "{}") as Record<string, unknown>, ctx);
           } catch {
             result = { content: "Os argumentos da ferramenta não eram um JSON válido. Chame de novo.", isError: true };
           }
+          if (call.name === "publish_dashboard" && !result.isError) published = true;
+          logger.info(
+            {
+              conversationId,
+              step: step + 1,
+              maxSteps: MAX_STEPS,
+              tool: call.name,
+              durationMs: Date.now() - startedAt,
+              error: result.isError,
+            },
+            "ferramenta de chat",
+          );
           input.push({ type: "function_call_output", call_id: call.call_id, output: result.content });
         }
         if (reply && !reply.endsWith("\n")) say("\n\n");
+        // Aviso antecipado: em vez de cortar a resposta no limite, pede para o modelo fechar a análise.
+        if (MAX_STEPS > 4 && step === MAX_STEPS - 4 && !published) {
+          input.push({
+            role: "user",
+            content:
+              "AVISO DO SISTEMA: restam 3 etapas de ferramentas. Não faça mais exploração. Publique agora a dashboard com o que já confirmou e finalize com os achados e as limitações. Se não houver dados suficientes, explique o que falta sem chamar mais ferramentas.",
+          });
+        }
       }
-      if (!reply.trim() && !aborted()) {
-        say("Não consegui concluir a análise dentro do limite de passos. Tente especificar melhor o database/tabela ou o período — por exemplo, “UNIPAR - CRM, tabela de inscrições, esta semana”.");
+      if (stoppedAtLimit && aborted()) {
+        say(
+          `${reply.trim() ? "\n\n---\n\n" : ""}A conexão com a página caiu antes de eu terminar. A resposta ficou salva até aqui; envie uma nova mensagem pedindo para eu continuar de onde parei.`,
+        );
+        logger.warn({ conversationId, replyChars: reply.length }, "chat interrompido pelo cliente");
+      } else if (stoppedAtLimit) {
+        const closing = published
+          ? `Parei aqui porque atingi o limite de ${MAX_STEPS} etapas de ferramentas. A dashboard já publicada está salva; peça para eu continuar o aprofundamento a partir dela.`
+          : `Parei aqui porque atingi o limite de ${MAX_STEPS} etapas de ferramentas antes de concluir a análise, e a dashboard não foi publicada. Peça para eu continuar de onde parei ou especifique melhor a base, o período e a métrica.`;
+        say(`${reply.trim() ? "\n\n---\n\n" : ""}${closing}`);
+        logger.warn({ conversationId, steps: MAX_STEPS, published, replyChars: reply.length }, "limite de etapas do chat");
+      } else if (!reply.trim() && !aborted()) {
+        say("Não consegui produzir uma resposta desta vez. Tente reformular o pedido ou especificar melhor a base, o período e a métrica.");
       }
     }
   } catch (e) {
     // Nunca mostrar erro bruto do provedor (pode carregar detalhes do pedido): registra e mostra algo simples.
-    console.error("Erro na conversa:", e instanceof Error ? e.message : e);
+    logger.error({ conversationId, message: e instanceof Error ? e.message : String(e) }, "erro na conversa");
     const text = e instanceof Error ? e.message : "";
     const sourceProblem =
       (!source || source.kind === "mcp") &&
       (e instanceof NotConnectedError || /mcp|streamable|connect|fetch|econn|unauthorized|401|403|oauth|fonte|desativada/i.test(text));
-    const message = sourceProblem
-      ? "Não consegui conectar à fonte de dados. Abra o diagnóstico da fonte, confirme a conexão e tente de novo."
-      : "Não consegui falar com a IA agora. Tente de novo em instantes.";
+    const message =
+      e instanceof StreamInterruptedError
+        ? "A resposta da IA foi interrompida antes do fim. Peça para eu continuar de onde parei."
+        : sourceProblem
+          ? "Não consegui conectar à fonte de dados. Abra o diagnóstico da fonte, confirme a conexão e tente de novo."
+          : "Não consegui falar com a IA agora. Tente de novo em instantes.";
     // A mensagem de erro também precisa ficar salva; senão a conversa mostra "(sem resposta)".
     reply = reply.trim() ? `${reply.trim()}\n\n${message}` : message;
     emit({ type: "error", message });
