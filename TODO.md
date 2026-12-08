@@ -181,17 +181,17 @@ Objetivo: permitir que a equipe explique o significado dos dados em Markdown, po
 
 Objetivo: deixar a v1 confiável e fácil de operar.
 
-- [ ] Rate limit por conversa e por processo
-- [ ] Teto de custo/tokens de IA por dia, configurável
-- [ ] `ai_runs` com modelo, tokens, latência, ferramentas e erros
-- [ ] Timeouts e limites de tamanho para chamadas MCP
+- [x] Rate limit por conversa e por processo
+- [x] Teto de custo/tokens de IA por dia, configurável
+- [x] `ai_runs` com modelo, tokens, latência, ferramentas e erros
+- [x] Timeouts e limites de tamanho para chamadas MCP
 - [ ] Cliente TypeScript gerado do OpenAPI no front
 - [ ] Testes de contrato para respostas (campos internos nunca vazam)
-- [ ] Testes de SSE e cancelamento de requisição
+- [x] Testes de SSE e cancelamento de requisição
 - [ ] Revisão de acessibilidade e responsividade
 - [x] Scripts `db:backup` e `db:restore` para o PGlite, com proteção contra banco aberto
-- [ ] README com setup local, configuração de MCP, OAuth do Metabase e Docker
-- [ ] Imagem Docker publicada ou build documentado
+- [x] README com setup local, configuração de MCP, OAuth do Metabase e Docker
+- [x] Imagem Docker publicada ou build documentado
 
 **Aceite:** uso contínuo sem vazamento de segredo, com métricas visíveis e limites funcionando.
 
@@ -226,16 +226,16 @@ Objetivo: permitir publicar o app sem deixar fontes, segredos e conversas aberto
 
 ## Critérios de aceite da v1
 
-- [ ] Roda localmente com `npm run dev` e sem banco externo.
-- [ ] Roda em Docker com PostgreSQL.
-- [ ] Conecta em um MCP genérico somente leitura.
-- [ ] Conecta no MCP do Metabase via OAuth.
-- [ ] Conversa com streaming e monta dashboards.
-- [ ] Atualiza, congela, versiona e exclui dashboards.
-- [ ] Nenhuma ferramenta de escrita acessível.
-- [ ] Nenhum segredo, SQL ou argumento interno chega ao navegador.
-- [ ] `typecheck`, `test` e `build` passam no CI/local.
-- [ ] Testes não chamam IA nem MCP reais.
+- [x] Roda localmente com `npm run dev` e sem banco externo.
+- [x] Roda em Docker com PostgreSQL.
+- [x] Conecta em um MCP genérico somente leitura.
+- [x] Conecta no MCP do Metabase via OAuth.
+- [x] Conversa com streaming e monta dashboards.
+- [x] Atualiza, congela, versiona e exclui dashboards.
+- [x] Nenhuma ferramenta de escrita acessível.
+- [x] Nenhum segredo, SQL ou argumento interno chega ao navegador.
+- [x] `typecheck`, `test` e `build` passam no CI/local.
+- [x] Testes não chamam IA nem MCP reais.
 
 ## Backlog pós-v1
 

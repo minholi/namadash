@@ -42,6 +42,30 @@ A tela abre em `http://localhost:5173`. A API usa a porta `8787` e o Vite encami
 
 Antes de publicar, rode `npm run typecheck`, `npm test` e `npm run build`.
 
+## Docker e PostgreSQL
+
+O `docker-compose.yml` sobe o app e um PostgreSQL 16 com volume persistente. As migrações rodam sozinhas no start.
+
+```bash
+cp .env.example .env
+# Edite pelo menos:
+#   OPENAI_API_KEY=...
+#   MCP_TOKEN_KEY=...        (openssl rand -base64 32)
+#   POSTGRES_PASSWORD=...    (senha forte)
+#   APP_URL=http://localhost:8080
+docker compose up -d --build
+```
+
+Abra `http://localhost:8080`. O primeiro acesso cria a conta de administrador.
+
+- `APP_URL` define o `PUBLIC_URL` dentro do container e precisa ser a URL que o navegador usa (especialmente para o callback OAuth do Metabase).
+- `docker compose logs -f app` acompanha os logs; o healthcheck usa `/api/health`.
+- `docker compose down` mantém o volume; `docker compose down -v` apaga o banco.
+- Backup do PostgreSQL: `docker compose exec -T db pg_dump -U namadash namadash > namadash.sql`.
+- Restore: `docker compose exec -T db psql -U namadash namadash < namadash.sql`.
+
+Para testar a imagem sem Compose, o comando é `docker build -t namadash .` e depois rodar com `DATABASE_URL`, `MCP_TOKEN_KEY`, `PUBLIC_URL`, `PORT=8080` e `NODE_ENV=production`.
+
 ## Configuração
 
 Copie `.env.example` para `.env` e preencha o que precisar. Sem `OPENAI_API_KEY`, o app roda em modo demonstração. O `.env` é ignorado pelo git.
@@ -55,9 +79,20 @@ OPENAI_API_KEY=
 OPENAI_MODEL=
 # Limite de etapas de ferramentas por resposta (padrão: 40). Ao chegar perto, a IA é avisada para publicar e fechar a análise.
 CHAT_MAX_STEPS=
+# Tempo máximo de um turno de chat em ms (padrão: 900000 = 15 min).
+CHAT_TURN_TIMEOUT_MS=
+# Teto diário de tokens de IA. Vazio ou 0 = sem teto.
+AI_DAILY_TOKEN_LIMIT=
+# Rate limit do chat: mensagens por conversa/usuário e janela em ms.
+CHAT_RATE_LIMIT=
+CHAT_RATE_WINDOW_MS=
 PUBLIC_URL=http://localhost:5173
 MCP_TOKEN_KEY=                 # 32 bytes em base64; criptografa tokens e segredos
 DATABASE_URL=                  # vazio no local: usa PGlite
+# Timeouts e limite de resposta das chamadas MCP.
+MCP_CALL_TIMEOUT_MS=
+MCP_CONNECT_TIMEOUT_MS=
+MCP_MAX_RESULT_CHARS=
 ```
 
 O `.env` de bootstrap aceita `DATA_SOURCE=mcp`, `MCP_PROFILE`, `MCP_URL`, `MCP_AUTH`, `MCP_TOKEN`, `MCP_HEADERS`, `MCP_SCOPES`, `MCP_READ_TOOLS` e `MCP_QUERY_TOOLS`. Esses valores viram a primeira linha de `data_sources`; a partir daí o banco manda.
@@ -147,6 +182,15 @@ A IA é instruída a **planejar antes de consultar**: escreve 1–2 frases com o
 Nas dashboards, o padrão é: título com a conclusão, subtítulo com período/fonte, indicadores, **Insights** com os achados, gráficos que sustentam a leitura, tabela de detalhe e **botões de aprofundamento**. As datas devem chegar à tela em formato brasileiro, não ISO. No chat, a resposta traz 3–5 achados de negócio, limitações e próximos passos — não só “dashboard publicada”.
 
 Cada resposta tem um orçamento de etapas de ferramentas (`CHAT_MAX_STEPS`, padrão **40**). Perto do fim, a IA recebe um aviso para parar de explorar, publicar o que já confirmou e fechar a resposta. Se o limite for atingido, a conversa explica o que aconteceu e como continuar — em vez de terminar no meio de uma frase.
+
+## Controle, custos e limites
+
+- **Parar geração:** enquanto a IA trabalha, o botão de enviar vira um botão de parar. A resposta parcial fica salva com um aviso e pode ser continuada.
+- **Timeout de turno:** `CHAT_TURN_TIMEOUT_MS` (padrão 15 min) encerra análises presas.
+- **Uso da IA:** o admin vê execuções, tokens, latência, erros e as conversas que mais consumiram em **Usuários → Uso da IA**.
+- **Teto diário:** `AI_DAILY_TOKEN_LIMIT` bloqueia novas mensagens quando o total do dia é atingido.
+- **Frequência:** `CHAT_RATE_LIMIT` e `CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa.
+- **MCP:** chamadas têm timeout, conexão tem timeout e respostas grandes demais são recusadas com pedido de recorte menor.
 
 ## Dicionários de dados
 

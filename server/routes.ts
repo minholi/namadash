@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
 import { publishCatalogDemo } from "./catalog-demo";
-import { chatTurn } from "./chat";
+import { chatIsBusy, chatTurn, stopChatTurn } from "./chat";
 import { publishDemo } from "./demo";
 import {
   dashboardForUser,
@@ -49,6 +49,8 @@ import {
   type SourceRow,
 } from "./sources";
 import { disconnectOAuth } from "./sources/oauth";
+import { createRateLimit } from "./rate-limit";
+import { aiBudget, usageSummary } from "./usage";
 import type { AppEnv } from "./types";
 
 export const api = new OpenAPIHono<AppEnv>({
@@ -130,6 +132,22 @@ const ConfigSchema = z
     }),
   })
   .openapi("Config");
+
+const UsageDaySchema = z
+  .object({ date: z.string(), runs: z.number(), tokens: z.number(), errors: z.number(), latencyMs: z.number() })
+  .openapi("UsageDay");
+
+const UsageSummarySchema = z
+  .object({
+    budget: z.object({ limit: z.number(), used: z.number(), remaining: z.number(), exceeded: z.boolean() }),
+    today: UsageDaySchema,
+    days: z.array(UsageDaySchema),
+    totals: z.object({ runs: z.number(), tokens: z.number(), errors: z.number(), avgLatencyMs: z.number().nullable(), toolCalls: z.number() }),
+    topConversations: z.array(
+      z.object({ conversationId: z.string().nullable(), title: z.string().nullable(), runs: z.number(), tokens: z.number() }),
+    ),
+  })
+  .openapi("UsageSummary");
 
 const ConversationSummary = z
   .object({
@@ -228,6 +246,7 @@ const DashboardData = z
   .openapi("DashboardData");
 
 const OkSchema = z.object({ ok: z.boolean() }).openapi("Ok");
+const ChatStopSchema = z.object({ ok: z.boolean(), stopped: z.boolean() }).openapi("ChatStop");
 
 const SourceTool = z
   .object({
@@ -368,6 +387,12 @@ const SharePatch = z.object({ permission: SharePermissionSchema }).openapi("Shar
 const LOGIN_LIMIT = 5;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const CHAT_RATE_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 12);
+const CHAT_RATE_WINDOW_MS = Number(process.env.CHAT_RATE_WINDOW_MS ?? 60_000);
+const chatLimiter = createRateLimit({
+  limit: Number.isFinite(CHAT_RATE_LIMIT) && CHAT_RATE_LIMIT > 0 ? CHAT_RATE_LIMIT : 12,
+  windowMs: Number.isFinite(CHAT_RATE_WINDOW_MS) && CHAT_RATE_WINDOW_MS > 0 ? CHAT_RATE_WINDOW_MS : 60_000,
+});
 
 function loginKey(c: { req: { header: (name: string) => string | undefined } }, email: string) {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || c.req.header("x-real-ip") || "local";
@@ -378,12 +403,19 @@ export function resetLoginAttemptsForTest() {
   loginAttempts.clear();
 }
 
+export function resetChatRateLimitForTest() {
+  chatLimiter.reset();
+}
+
 const paramsError = {
   400: { description: "Pedido inválido.", content: { "application/json": { schema: ErrorSchema } } },
   404: { description: "Não encontrado.", content: { "application/json": { schema: ErrorSchema } } },
 };
 
 const IdParam = z.object({ id: z.string().uuid().openapi({ param: { name: "id", in: "path" } }) });
+const UsageQuery = z.object({
+  days: z.coerce.number().int().min(1).max(90).optional().default(7).openapi({ param: { name: "days", in: "query" } }),
+});
 const MessageParam = z.object({
   id: z.string().uuid().openapi({ param: { name: "id", in: "path" } }),
   mid: z.string().uuid().openapi({ param: { name: "mid", in: "path" } }),
@@ -667,6 +699,24 @@ api.openapi(
     await destroySession(sessionToken(c));
     clearSessionCookie(c);
     return c.json({ ok: true }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/admin/usage",
+    tags: ["Administração"],
+    summary: "Uso e custo estimado da IA (administrador)",
+    request: { query: UsageQuery },
+    responses: {
+      200: { description: "Resumo de uso da IA.", content: { "application/json": { schema: UsageSummarySchema } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const { days } = c.req.valid("query");
+    return c.json(await usageSummary(days ?? 7), 200);
   },
 );
 
@@ -1697,6 +1747,8 @@ api.openapi(
     },
     responses: {
       200: { description: "Fluxo de eventos (text, status, dashboard, error, done).", content: { "text/event-stream": { schema: z.string() } } },
+      409: { description: "Já existe uma resposta em andamento.", content: { "application/json": { schema: ErrorSchema } } },
+      429: { description: "Limite de uso ou de frequência atingido.", content: { "application/json": { schema: ErrorSchema } } },
       ...forbidden, ...paramsError,
     },
   }),
@@ -1705,6 +1757,19 @@ api.openapi(
     const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
     if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
+    const budget = await aiBudget();
+    if (budget.exceeded) {
+      return c.json(
+        { error: `O limite diário de uso da IA foi atingido (${budget.used.toLocaleString("pt-BR")} de ${budget.limit.toLocaleString("pt-BR")} tokens). Tente novamente amanhã ou peça ao administrador para aumentar o limite.` },
+        429,
+      );
+    }
+    const rate = chatLimiter.check(`${user.id}:${conv.id}`);
+    if (!rate.ok) {
+      c.header("retry-after", String(Math.ceil(rate.retryAfterMs / 1000)));
+      return c.json({ error: "Muitas mensagens em pouco tempo. Aguarde um instante e tente de novo." }, 429);
+    }
+    if (chatIsBusy(conv.id)) return c.json({ error: "Já existe uma resposta em andamento nesta conversa. Pare a geração atual antes de enviar outra mensagem." }, 409);
     const body = c.req.valid("json");
     const signal = c.req.raw.signal;
     return streamSSE(c, async (stream) => {
@@ -1716,10 +1781,31 @@ api.openapi(
         (event) => {
           queue = queue.then(() => stream.writeSSE({ event: event.type, data: JSON.stringify(event) })).catch(() => undefined);
         },
-        () => signal.aborted,
+        signal,
       );
       await queue;
     });
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/conversations/{id}/stop",
+    tags: ["Conversas"],
+    summary: "Interrompe a resposta da IA em andamento",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Resposta interrompida (ou já concluída).", content: { "application/json": { schema: ChatStopSchema } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const conv = await conversationForUser(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
+    return c.json({ ok: true, stopped: stopChatTurn(conv.id) }, 200);
   },
 );
 

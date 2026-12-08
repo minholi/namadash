@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, BarChart3, ChevronRight, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUp, BarChart3, ChevronRight, Sparkles, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ChatMessage, DashboardRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ type Props = {
   status: string | null;
   canWrite: boolean;
   onSend: (text: string) => void;
+  onStop: () => void;
   onOpenDashboard: (id: string) => void;
   onDeleteMessage: (message: ChatMessage) => void;
 };
@@ -40,7 +41,7 @@ function Text({ text }: { text: string }) {
   );
 }
 
-export function ChatPane({ messages, dashboards, activeDashboardId, busy, status, canWrite, onSend, onOpenDashboard, onDeleteMessage }: Props) {
+export function ChatPane({ messages, dashboards, activeDashboardId, busy, status, canWrite, onSend, onStop, onOpenDashboard, onDeleteMessage }: Props) {
   const [draft, setDraft] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -159,9 +160,15 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
               aria-label="Mensagem"
               className="max-h-40 min-h-[2.75rem] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
             />
-            <Button type="submit" size="icon" className="size-9 rounded-lg" disabled={busy || !draft.trim()} aria-label="Enviar" title="Enviar (Enter)">
-              <ArrowUp />
-            </Button>
+            {busy ? (
+              <Button type="button" size="icon" variant="outline" className="size-9 rounded-lg" onClick={onStop} aria-label="Parar geração" title="Parar geração">
+                <Square />
+              </Button>
+            ) : (
+              <Button type="submit" size="icon" className="size-9 rounded-lg" disabled={!draft.trim()} aria-label="Enviar" title="Enviar (Enter)">
+                <ArrowUp />
+              </Button>
+            )}
           </div>
         ) : (
           <p className="text-center text-sm text-muted-foreground">Você pode ler esta conversa, mas só quem tem permissão de edição conversa com a IA.</p>

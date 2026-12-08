@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2, Plus, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { Activity, AlertTriangle, ArrowLeft, Loader2, Plus, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import type { UserSummary } from "@/lib/types";
+import type { UsageSummary, UserSummary } from "@/lib/types";
 import { useModalDialog } from "@/lib/useModalDialog";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +15,7 @@ export function UsersPage() {
   const [resetting, setResetting] = useState<UserSummary | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<UserSummary[]>("/api/users"), retry: false });
+  const usage = useQuery({ queryKey: ["usage", 7], queryFn: () => api<UsageSummary>("/api/admin/usage?days=7"), retry: false });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["users"] });
 
   return (
@@ -103,6 +104,8 @@ export function UsersPage() {
             </table>
           </div>
         )}
+        <UsagePanel data={usage.data} loading={usage.isLoading} error={usage.error as Error | null} />
+
         <p className="text-xs text-muted-foreground">
           Compartilhamento de conversas e tokens MCP por pessoa ainda não existem nesta versão. Membros podem usar as fontes e criar as próprias conversas.
         </p>
@@ -129,6 +132,105 @@ export function UsersPage() {
       )}
     </div>
   );
+}
+
+function UsagePanel({ data, loading, error }: { data?: UsageSummary; loading: boolean; error: Error | null }) {
+  if (loading && !data) return <p className="text-sm text-muted-foreground">Carregando uso da IA…</p>;
+  if (error) return <p className="text-sm text-primary">{error.message}</p>;
+  if (!data) return null;
+
+  const used = data.today.tokens;
+  const limit = data.budget.limit;
+  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : null;
+  const maxTokens = Math.max(1, ...data.days.map((day) => day.tokens));
+
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm" aria-labelledby="usage-title">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="usage-title" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <Activity className="size-4 text-primary" />
+          Uso da IA
+        </h2>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {limit > 0 ? `${used.toLocaleString("pt-BR")} de ${limit.toLocaleString("pt-BR")} tokens hoje` : "Sem teto diário configurado"}
+        </span>
+      </div>
+
+      {data.budget.exceeded && (
+        <p className="mt-3 flex items-start gap-1.5 rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-xs text-primary" role="alert">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" />
+          O teto diário foi atingido; novas mensagens ficam bloqueadas até amanhã ou até o administrador aumentar o limite.
+        </p>
+      )}
+
+      {pct !== null && (
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+          <div className={cn("h-full rounded-full", data.budget.exceeded ? "bg-primary" : "bg-secondary")} style={{ width: `${pct}%` }} />
+        </div>
+      )}
+
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <MiniStat label="Execuções hoje" value={data.today.runs.toLocaleString("pt-BR")} />
+        <MiniStat label="Tokens hoje" value={used.toLocaleString("pt-BR")} />
+        <MiniStat label="Latência média" value={formatLatency(data.totals.avgLatencyMs)} />
+        <MiniStat label="Erros (7 dias)" value={data.totals.errors.toLocaleString("pt-BR")} />
+      </div>
+
+      <div className="mt-4">
+        <div className="flex items-end gap-1.5" aria-label="Tokens por dia nos últimos 7 dias" role="img">
+          {data.days.map((day) => (
+            <div
+              key={day.date}
+              title={`${formatDay(day.date)}: ${day.tokens.toLocaleString("pt-BR")} tokens · ${day.runs} execuções`}
+              className="min-h-1 flex-1 rounded-t bg-primary/65 transition-[height] duration-300 motion-reduce:transition-none"
+              style={{ height: `${Math.max(3, Math.round((day.tokens / maxTokens) * 84))}px` }}
+            />
+          ))}
+        </div>
+        <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+          <span>{formatDay(data.days[0]?.date)}</span>
+          <span>Hoje</span>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Conversas que mais consumiram</p>
+        {data.topConversations.length ? (
+          <ul className="mt-1.5 divide-y divide-border/60 text-sm">
+            {data.topConversations.map((item) => (
+              <li key={item.conversationId ?? "none"} className="flex items-center gap-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate">{item.title ?? "(sem conversa)"}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {item.runs.toLocaleString("pt-BR")} exec. · {item.tokens.toLocaleString("pt-BR")} tokens
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1.5 text-sm text-muted-foreground">Nenhuma execução registrada neste período.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border/70 bg-muted/30 p-2.5">
+      <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="mt-0.5 text-lg font-semibold tabular-nums tracking-tight">{value}</p>
+    </div>
+  );
+}
+
+function formatLatency(value: number | null): string {
+  if (value === null) return "—";
+  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
+}
+
+function formatDay(value: string | undefined): string {
+  if (!value) return "—";
+  return new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
 function CreateUserDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {

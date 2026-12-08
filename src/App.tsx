@@ -55,6 +55,7 @@ export default function App() {
   const [announcement, setAnnouncement] = useState("");
   const canWrite = Boolean(conv && conv.access !== "view");
   const wasBusy = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const [confirm, confirmDialog] = useConfirm();
   const theme = useTheme();
   const preference = useThemePreference();
@@ -271,29 +272,41 @@ export default function App() {
       const id = activeRef.current;
       if (!id || !user) return;
       const stamp = Date.now();
+      const controller = new AbortController();
+      abortRef.current = controller;
       setMessages((m) => [...m, { id: `u${stamp}`, role: "user", content: text, authorId: user.id }, { id: `a${stamp}`, role: "assistant", content: "", authorId: null }]);
       setBusy(true);
       setStatus("Pensando…");
+      let interrupted = false;
       try {
-        await streamChat(id, text, (e) => {
-          if (activeRef.current !== id) return;
-          if (e.type === "text") {
-            setStatus(null);
-            setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content + e.delta } : x)));
-          } else if (e.type === "status") setStatus(e.text);
-          else if (e.type === "dashboard") {
-            setDashboardId(e.id);
-            setReloadKey((k) => k + 1);
-            setTab("dashboard");
-          } else if (e.type === "error") {
-            setMessages((m) =>
-              m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content ? `${x.content}\n\n${e.message}` : e.message } : x)),
-            );
-          }
-        });
+        await streamChat(
+          id,
+          text,
+          (e) => {
+            if (activeRef.current !== id) return;
+            if (e.type === "text") {
+              setStatus(null);
+              setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content + e.delta } : x)));
+            } else if (e.type === "status") setStatus(e.text);
+            else if (e.type === "dashboard") {
+              setDashboardId(e.id);
+              setReloadKey((k) => k + 1);
+              setTab("dashboard");
+            } else if (e.type === "error") {
+              setMessages((m) =>
+                m.map((x) => (x.id === `a${stamp}` ? { ...x, content: x.content ? `${x.content}\n\n${e.message}` : e.message } : x)),
+              );
+            }
+          },
+          controller.signal,
+        );
       } catch (err) {
-        setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: (err as Error).message } : x)));
+        if ((err as Error).name === "AbortError") interrupted = true;
+        else setMessages((m) => m.map((x) => (x.id === `a${stamp}` ? { ...x, content: (err as Error).message } : x)));
       } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        // No cancelamento por fallback, dá tempo de o servidor salvar a resposta parcial antes de recarregar.
+        if (interrupted) await new Promise((resolve) => setTimeout(resolve, 500));
         setBusy(false);
         setStatus(null);
         if (activeRef.current === id) await loadConversation(id, true);
@@ -302,6 +315,22 @@ export default function App() {
     },
     [user, loadConversation, refreshList],
   );
+
+  const stop = useCallback(async () => {
+    const id = activeRef.current;
+    if (!id) return;
+    const controller = abortRef.current;
+    setStatus("Interrompendo…");
+    try {
+      await api(`/api/conversations/${id}/stop`, { method: "POST" });
+      // Rede de segurança: se o stream não fechar, cancela a conexão e recarrega a resposta salva.
+      window.setTimeout(() => {
+        if (abortRef.current === controller) controller?.abort();
+      }, 5000);
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  }, []);
 
   async function logout() {
     try {
@@ -586,6 +615,7 @@ export default function App() {
                     status={status}
                     canWrite={canWrite}
                     onSend={send}
+                    onStop={stop}
                     onDeleteMessage={removeMessage}
                     onOpenDashboard={(id) => {
                       setDashboardId(id);

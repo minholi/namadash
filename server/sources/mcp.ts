@@ -32,9 +32,19 @@ export type McpSourceConfig = {
   scope?: string;
   /** Usado nos testes para entregar um cliente já conectado. */
   clientFactory?: () => Promise<Client>;
+  /** Sobrescreve o timeout de chamada (testes e fontes específicas). */
+  callTimeoutMs?: number;
 };
 
 const MAX_TOOL_RESULT = 200;
+const MCP_CALL_TIMEOUT_MS = positiveNumber(process.env.MCP_CALL_TIMEOUT_MS, 30_000);
+const MCP_CONNECT_TIMEOUT_MS = positiveNumber(process.env.MCP_CONNECT_TIMEOUT_MS, 15_000);
+const MCP_MAX_RESULT_CHARS = positiveNumber(process.env.MCP_MAX_RESULT_CHARS, 1_500_000);
+
+function positiveNumber(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
 
 function textOf(result: { content?: unknown }): string {
   if (!Array.isArray(result.content)) return "";
@@ -95,6 +105,12 @@ export function normalizeToolResult(raw: unknown, maxRows = MAX_TOOL_RESULT): To
   const result = raw as { content?: unknown; structuredContent?: unknown; isError?: boolean };
   const text = textOf(result);
   if (result.isError) throw new Error(text.slice(0, 500) || "A ferramenta MCP devolveu um erro.");
+  if (text.length > MCP_MAX_RESULT_CHARS) {
+    throw new Error("A ferramenta MCP devolveu uma resposta grande demais. Reduza o período, as colunas ou o número de linhas.");
+  }
+  if (result.structuredContent !== undefined && JSON.stringify(result.structuredContent).length > MCP_MAX_RESULT_CHARS) {
+    throw new Error("A ferramenta MCP devolveu uma resposta grande demais. Reduza o período, as colunas ou o número de linhas.");
+  }
 
   const candidates: unknown[] = [];
   if (result.structuredContent !== undefined) candidates.push(result.structuredContent);
@@ -193,9 +209,13 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
           requestInit: Object.keys(headers).length ? { headers } : undefined,
         });
       const c = new Client({ name: "namadash", version: "1.0.0" });
+      const connectTimeout = AbortSignal.timeout(MCP_CONNECT_TIMEOUT_MS);
       try {
-        await c.connect(transport);
+        await c.connect(transport, { signal: connectTimeout });
       } catch (error) {
+        if (connectTimeout.aborted) {
+          throw new Error(`A conexão com a fonte demorou mais de ${Math.round(MCP_CONNECT_TIMEOUT_MS / 1000)}s. Confira a URL e a rede.`);
+        }
         if (oauth && (error instanceof UnauthorizedError || oauth.provider.authorizationUrl)) {
           throw new NotConnectedError("Conecte-se à fonte OAuth pelo diagnóstico da fonte.");
         }
@@ -216,7 +236,12 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
   async function discover(force = false) {
     if (cache && !force) return cache;
     const c = await connect();
-    const listed = await c.listTools();
+    let listed: Awaited<ReturnType<Client["listTools"]>>;
+    try {
+      listed = await c.listTools(undefined, { signal: AbortSignal.timeout(MCP_CALL_TIMEOUT_MS) });
+    } catch (error) {
+      throw new Error(`Não foi possível listar as ferramentas da fonte: ${error instanceof Error ? error.message : "erro"}`);
+    }
     const tools = listed.tools.map((tool) => {
       const readOnly = isReadOnly(tool, config.readTools);
       return {
@@ -276,11 +301,21 @@ Para publicar uma dashboard, use publish_dashboard com queries no formato {id, t
     async listTools() {
       return (await discover()).tools;
     },
-    async callTool(name, args, maxRows = 100): Promise<ToolResult> {
+    async callTool(name, args, maxRows = 100, signal?: AbortSignal): Promise<ToolResult> {
       await toolFor(name);
       const c = await connect();
-      const raw = await c.callTool({ name, arguments: args });
-      return normalizeToolResult(raw, maxRows);
+      const timeoutMs = config.callTimeoutMs ?? MCP_CALL_TIMEOUT_MS;
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      try {
+        const raw = await c.callTool({ name, arguments: args }, undefined, { signal: requestSignal });
+        return normalizeToolResult(raw, maxRows);
+      } catch (error) {
+        if (timeout.aborted && !signal?.aborted) {
+          throw new Error(`A ferramenta "${name}" demorou mais de ${Math.max(1, Math.round(timeoutMs / 1000))}s e foi interrompida. Tente um recorte menor.`);
+        }
+        throw error;
+      }
     },
     async runQuery(def: QueryDef, params): Promise<QueryResult> {
       const tool = await toolFor(def.tool);

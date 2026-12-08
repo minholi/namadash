@@ -184,6 +184,28 @@ describe("apagar", () => {
   });
 });
 
+describe("uso da IA", () => {
+  it("admin consulta o resumo de uso", async () => {
+    const r = await call("GET", "/api/admin/usage?days=7");
+    expect(r.status).toBe(200);
+    expect(r.body.days).toHaveLength(7);
+    expect(r.body.totals).toMatchObject({ runs: 0, tokens: 0 });
+  });
+});
+
+describe("parar geração", () => {
+  it("responde que nada foi interrompido quando a conversa está ociosa", async () => {
+    const conv = await newConversation();
+    const r = await call("POST", `/api/conversations/${conv}/stop`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true, stopped: false });
+  });
+
+  it("conversa inexistente é 'não encontrado'", async () => {
+    expect((await call("POST", "/api/conversations/00000000-0000-4000-8000-000000000000/stop")).status).toBe(404);
+  });
+});
+
 describe("chat em modo demonstração", () => {
   it("publica uma dashboard de exemplo e fecha o fluxo de eventos", async () => {
     const conv = await newConversation();

@@ -216,6 +216,14 @@ Regras:
 6. A tela recebe eventos SSE: `text`, `status`, `dashboard`, `error`, `done`.
 7. Atualização, congelamento, versionamento e exclusão seguem as rotas de dashboards.
 
+**Controle de execução:** `chatTurn` mantém um `AbortController` por conversa em memória. `POST /api/conversations/{id}/stop` aciona o botão "Parar" do chat, aborta a chamada atual da OpenAI e salva a resposta parcial com um aviso. O mesmo controlador combina o sinal da requisição, o botão e um timeout de turno (`CHAT_TURN_TIMEOUT_MS`, padrão 15 min). Uma segunda mensagem na mesma conversa recebe 409 enquanto a anterior estiver ativa.
+
+**Custos e limites:** cada turno grava `ai_runs` (modelo, tokens, latência, ferramentas e erro). `AI_DAILY_TOKEN_LIMIT` bloqueia novas mensagens com 429 ao atingir o teto; `CHAT_RATE_LIMIT`/`CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa. O admin vê o resumo em **Usuários → Uso da IA** (`GET /api/admin/usage?days=7`). O limite é em memória por processo; um cluster exigiria store compartilhado.
+
+**MCP:** chamadas têm timeout (`MCP_CALL_TIMEOUT_MS`, padrão 30 s), conexão/descoberta têm `MCP_CONNECT_TIMEOUT_MS` (15 s) e respostas acima de `MCP_MAX_RESULT_CHARS` (1,5 MB) são recusadas com mensagem para reduzir o recorte. O sinal de cancelamento do chat é repassado às ferramentas MCP.
+
+**Deploy:** `docker-compose.yml` sobe PostgreSQL 16 + app com volume persistente; migrações rodam no start. `APP_URL` define o `PUBLIC_URL` do container; `POSTGRES_PASSWORD` é obrigatório. O README tem o passo a passo e os comandos de backup/restore.
+
 Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem atualizar o cliente e os testes.
 
 **Modo demonstração:** sem `OPENAI_API_KEY`, o chat publica um exemplo adequado à fonte (`simulated` ou Banco Mundial/Data360). O botão "Criar dashboard de exemplo" usa o mesmo caminho (`publishDemo`) e funciona mesmo com a chave configurada. Novas fontes podem ganhar um exemplo em `server/demo.ts`.

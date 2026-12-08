@@ -15,18 +15,36 @@ const state = vi.hoisted(() => {
   return {
     calls: [] as Array<{ input: Array<Record<string, unknown>> }>,
     previous,
-    mode: "loop" as "loop" | "truncated",
+    mode: "loop" as "loop" | "truncated" | "wait",
   };
 });
 
 vi.mock("openai", () => {
   class FakeOpenAI {
     responses = {
-      create: async (body: { input: Array<Record<string, unknown>> }) => {
+      create: async (body: { input: Array<Record<string, unknown>> }, options?: { signal?: AbortSignal }) => {
         state.calls.push(structuredClone(body));
         if (state.mode === "truncated") {
           return (async function* () {
             yield { type: "response.output_text.delta", delta: "Vou analisar os dados" };
+          })();
+        }
+        if (state.mode === "wait") {
+          return (async function* () {
+            yield { type: "response.output_text.delta", delta: "Vou analisar os dados" };
+            await new Promise<void>((resolve, reject) => {
+              if (options?.signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+              const timer = setTimeout(resolve, 5000);
+              options?.signal?.addEventListener(
+                "abort",
+                () => {
+                  clearTimeout(timer);
+                  reject(new DOMException("Aborted", "AbortError"));
+                },
+                { once: true },
+              );
+            });
+            yield { type: "response.completed", response: { output: [] } };
           })();
         }
         const callId = `call_${state.calls.length}`;
@@ -65,7 +83,7 @@ describe("limite de etapas do chat", () => {
     const events: ChatEvent[] = [];
     const { chatTurn } = await import("../../server/chat");
 
-    await chatTurn(conversationId, USER, "Analise tudo", (event) => events.push(event), () => false);
+    await chatTurn(conversationId, USER, "Analise tudo", (event) => events.push(event));
 
     expect(state.calls).toHaveLength(5);
     expect(state.calls[2].input).toEqual(
@@ -97,7 +115,7 @@ describe("limite de etapas do chat", () => {
     const events: ChatEvent[] = [];
     const { chatTurn } = await import("../../server/chat");
 
-    await chatTurn(conversationId, USER, "Analise os dados", (event) => events.push(event), () => false);
+    await chatTurn(conversationId, USER, "Analise os dados", (event) => events.push(event));
 
     const text = events
       .filter((event): event is Extract<ChatEvent, { type: "text" }> => event.type === "text")
@@ -110,5 +128,34 @@ describe("limite de etapas do chat", () => {
 
     const saved = await db.select({ content: messages.content }).from(messages).where(eq(messages.conversationId, conversationId));
     expect(saved.some((m) => m.content.includes("interrompida antes do fim"))).toBe(true);
+  });
+
+  it("interrompe a geração em andamento e salva a resposta parcial", async () => {
+    state.mode = "wait";
+    state.calls.length = 0;
+    const conversationId = await newConversation();
+    const events: ChatEvent[] = [];
+    const { chatIsBusy, chatTurn, stopChatTurn } = await import("../../server/chat");
+
+    const run = chatTurn(conversationId, USER, "Analise os dados", (event) => events.push(event));
+    for (let i = 0; i < 100 && !events.some((event) => event.type === "text"); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(chatIsBusy(conversationId)).toBe(true);
+    await expect(chatTurn(conversationId, USER, "Outra análise", () => undefined)).rejects.toThrow(/em andamento/);
+    expect(stopChatTurn(conversationId)).toBe(true);
+    await run;
+
+    expect(chatIsBusy(conversationId)).toBe(false);
+    const text = events
+      .filter((event): event is Extract<ChatEvent, { type: "text" }> => event.type === "text")
+      .map((event) => event.delta)
+      .join("");
+    expect(text).toContain("Vou analisar os dados");
+    expect(text).toContain("interrompida por você");
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+
+    const saved = await db.select({ content: messages.content }).from(messages).where(eq(messages.conversationId, conversationId));
+    expect(saved.some((m) => m.content.includes("interrompida por você"))).toBe(true);
   });
 });

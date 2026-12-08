@@ -232,4 +232,32 @@ describe("normalizeToolResult", () => {
   it("recusa resultado com isError", () => {
     expect(() => normalizeToolResult({ isError: true, content: [{ type: "text", text: "deu erro" }] })).toThrow(/deu erro/);
   });
+
+  it("recusa resposta grande demais", () => {
+    expect(() => normalizeToolResult({ content: [{ type: "text", text: "x".repeat(1_500_001) }] })).toThrow(/grande demais/);
+  });
+});
+
+describe("timeout de ferramenta MCP", () => {
+  it("interrompe uma chamada que não responde", async () => {
+    const fakeClient = {
+      listTools: async () => ({
+        tools: [{ name: "slow", description: "demora", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }],
+      }),
+      callTool: (_params: unknown, _schema: unknown, options?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        }),
+      getInstructions: () => undefined,
+      close: async () => undefined,
+    } as unknown as Client;
+    const slow = createMcpSource({
+      url: "https://slow.example.com/mcp",
+      auth: "none",
+      clientFactory: async () => fakeClient,
+      callTimeoutMs: 25,
+    });
+    await expect(slow.callTool("slow", {})).rejects.toThrow(/demorou mais/);
+    await slow.close?.();
+  });
 });

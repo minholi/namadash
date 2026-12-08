@@ -12,6 +12,16 @@ export type AuthState = {
 
 export type UserSummary = AuthUser & { createdAt: string };
 
+export type UsageDay = { date: string; runs: number; tokens: number; errors: number; latencyMs: number };
+
+export type UsageSummary = {
+  budget: { limit: number; used: number; remaining: number; exceeded: boolean };
+  today: UsageDay;
+  days: UsageDay[];
+  totals: { runs: number; tokens: number; errors: number; avgLatencyMs: number | null; toolCalls: number };
+  topConversations: { conversationId: string | null; title: string | null; runs: number; tokens: number }[];
+};
+
 export type Me = AuthUser;
 
 export type AppConfig = {

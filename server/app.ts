@@ -59,10 +59,12 @@ export function createApp() {
       (method === "POST" && path === "/api/sources") ||
       (method !== "GET" && /^\/api\/sources\/[^/]+$/.test(path)) ||
       path === "/api/users" ||
-      path.startsWith("/api/users/");
+      path.startsWith("/api/users/") ||
+      path === "/api/admin/usage" ||
+      path.startsWith("/api/admin/");
     if (adminOnly && user?.role !== "admin") {
       logger.info({ requestId, method, path, status: 403, durationMs: 0 }, "http");
-      return c.json({ error: "Apenas administradores podem gerenciar fontes e dicionários." }, 403);
+      return c.json({ error: "Apenas administradores podem acessar esta área." }, 403);
     }
 
     const startedAt = performance.now();

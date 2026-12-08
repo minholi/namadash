@@ -57,8 +57,8 @@ export interface DataSource {
   describe(): Promise<string>;
   /** Ferramentas descobertas, com classificação de leitura e de consulta. */
   listTools(): Promise<ToolInfo[]>;
-  /** Executa uma ferramenta de leitura. `maxRows` limita o tamanho da tabela devolvida. */
-  callTool(name: string, args: Record<string, unknown>, maxRows?: number): Promise<ToolResult>;
+  /** Executa uma ferramenta de leitura. `maxRows` limita a tabela; `signal` permite cancelar. */
+  callTool(name: string, args: Record<string, unknown>, maxRows?: number, signal?: AbortSignal): Promise<ToolResult>;
   /** Reexecuta a definição de uma consulta de dashboard. */
   runQuery(def: QueryDef, params: Record<string, unknown>): Promise<QueryResult>;
   /** Testa a conexão e devolve as instruções do servidor, quando existirem. */

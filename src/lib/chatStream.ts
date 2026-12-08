@@ -6,11 +6,12 @@ export type ChatEvent =
   | { type: "done"; demo: boolean };
 
 /** Sends a chat message and calls `onEvent` for each event the server streams back (text appears as it is written). */
-export async function streamChat(conversationId: string, text: string, onEvent: (e: ChatEvent) => void) {
+export async function streamChat(conversationId: string, text: string, onEvent: (e: ChatEvent) => void, signal?: AbortSignal) {
   const res = await fetch(`/api/conversations/${conversationId}/messages`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
+    signal,
   });
   if (!res.ok || !res.body) {
     const body = await res.json().catch(() => ({}));
