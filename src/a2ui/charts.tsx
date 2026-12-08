@@ -28,6 +28,8 @@ import {
   XAxis,
   YAxis,
   ZAxis,
+  useChartWidth,
+  useMargin,
 } from "recharts";
 import { z } from "zod";
 import {
@@ -665,20 +667,26 @@ type SankeyNodeProps = {
   width: number;
   height: number;
   index: number;
-  containerWidth: number;
   payload: { name: string; value: number };
 };
 type SankeyLook = { colors: string[]; text: string; muted: string; fmt: Format };
 
 function SankeyNode(p: SankeyNodeProps & SankeyLook) {
-  const right = p.x + p.width / 2 < p.containerWidth / 2;
+  const chartWidth = useChartWidth() ?? 0;
+  const margin = useMargin();
+  const plotLeft = margin?.left ?? 0;
+  const plotRight = chartWidth - (margin?.right ?? 0);
+  // Nós da coluna da esquerda recebem rótulo na margem esquerda; os da direita, na margem direita.
+  const onLeft = p.x + p.width / 2 < (plotLeft + plotRight) / 2;
+  const labelX = onLeft ? p.x - 6 : p.x + p.width + 6;
+  const anchor = onLeft ? "end" : "start";
   return (
     <g>
       <Rectangle x={p.x} y={p.y} width={p.width} height={p.height} fill={p.colors[p.index % p.colors.length]} fillOpacity={0.95} />
-      <text x={right ? p.x + p.width + 6 : p.x - 6} y={p.y + p.height / 2 - 2} textAnchor={right ? "start" : "end"} fill={p.text} fontSize={11} fontWeight={600}>
+      <text x={labelX} y={p.y + p.height / 2 - 2} textAnchor={anchor} fill={p.text} fontSize={11} fontWeight={600}>
         {p.payload.name}
       </text>
-      <text x={right ? p.x + p.width + 6 : p.x - 6} y={p.y + p.height / 2 + 11} textAnchor={right ? "start" : "end"} fill={p.muted} fontSize={10}>
+      <text x={labelX} y={p.y + p.height / 2 + 11} textAnchor={anchor} fill={p.muted} fontSize={10}>
         {formatValue(p.payload.value, p.fmt)}
       </text>
     </g>
