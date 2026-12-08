@@ -8,7 +8,7 @@ Aplicativo de análise conversacional. A pessoa conversa em português com uma I
 
 A fonte de dados é plugável: qualquer servidor MCP de dados pode ser conectado por configuração. O Metabase é o primeiro alvo real; um modo com dados simulados permite rodar o app sem nenhum MCP.
 
-A versão 1 é **single-user e sem autenticação de aplicação**. A gestão de usuários, papéis e compartilhamento fica para uma etapa posterior, mas o modelo de dados já deve nascer preparado para ela.
+A versão 1 tem **autenticação local por e-mail e senha**, com sessão em cookie HttpOnly. Compartilhamento de conversas, convites e tokens MCP por pessoa ficam para uma etapa posterior.
 
 ## Estado atual
 
@@ -50,7 +50,7 @@ Não troque peças da stack sem uma decisão explícita registrada no `TODO.md`.
 6. **Somente leitura.** A allowlist de ferramentas MCP deve excluir qualquer ferramenta de escrita, criação, edição, exclusão, arquivamento ou envio. Peça ao servidor MCP apenas escopos de leitura.
 7. **Conteúdo de MCP não é confiável.** Valide argumentos e resultados, nunca monte SQL ou HTML concatenando texto vindo do servidor, e não registre payloads em log.
 8. **Fonte plugável.** `simulated`, `mcp` genérico e `metabase` são perfis do mesmo contrato. O núcleo do app não pode depender de detalhes de um fornecedor.
-9. **Sem autenticação na v1, mas com costura pronta.** Existe um `currentUser()` que devolve um usuário local fixo. Todas as linhas relevantes já carregam `ownerId`/`createdBy` para a futura gestão de usuários.
+9. **Autenticação local na v1.** O primeiro cadastro vira administrador e herda os dados do antigo usuário `local`. Senhas usam `scrypt`; sessões usam cookie HttpOnly de 7 dias. Fontes e dicionários são administrados por `admin`; membros podem usar as fontes e conversar.
 10. **Contrato tipado.** Entrada e saída de cada rota têm schema Zod. O OpenAPI é a fonte do cliente TypeScript do front; não escrever tipos de API à mão.
 11. **Dashboards guardam definições, não números.** Os números vivem em snapshots. Uma dashboard é uma lista de componentes A2UI mais as consultas que a alimentam.
 12. **Atualização é dirigida pelo cliente.** Enquanto alguém está com a dashboard aberta, o painel pede nova execução no intervalo configurado. Não há cron nem worker no servidor na v1.
@@ -68,7 +68,7 @@ namadash/
 │   ├── index.ts            # Hono, estáticos, health, shutdown
 │   ├── app.ts              # middlewares, OpenAPI, erros
 │   ├── routes.ts           # rotas de conversas, chat e dashboards
-│   ├── auth.ts             # usuário local (costura para auth futura)
+│   ├── auth.ts             # login, senha, sessão e usuário atual
 │   ├── db.ts               # Drizzle + PGlite/Postgres + migrations
 │   ├── schema.ts           # tabelas
 │   ├── chat.ts             # loop da IA, prompt, eventos
@@ -144,6 +144,17 @@ type QueryDef = {
 - `execute_query` usa MBQL, com ids numéricos de tabela e coluna. `execute_sql` é a saída para SQL bruto e exige permissão de consulta nativa.
 - Tokens OAuth devem ser guardados criptografados (AES-256-GCM) na tabela de conexões e nunca expostos ao navegador.
 
+## Autenticação e autorização
+
+- `users`: e-mail único (normalizado), nome, hash `scrypt` e papel (`admin`/`member`).
+- `sessions`: hash SHA-256 do token, usuário, expiração. O token bruto só existe no cookie `namadash_session` (HttpOnly, SameSite=Lax, Secure em produção/HTTPS).
+- O primeiro `POST /api/auth/register` só funciona sem usuários; cria um `admin` e migra `ownerId`/`createdBy` de `local` para o novo id.
+- `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` (público, devolve `user` e `hasUsers`).
+- Rotas públicas: health, config, docs/OpenAPI, auth e callbacks OAuth. As demais exigem sessão.
+- `admin` gerencia fontes e dicionários; `member` lê fontes, usa o chat e cria conversas.
+- Testes usam `AUTH_TEST_BYPASS=1` no Vitest para não repetir login em toda suíte; testes de auth desligam o bypass.
+- Ainda não há: convite/criação de usuários, compartilhamento, reset de senha, rate limit de login.
+
 ## Dicionários de dados
 
 Cada fonte pode ter vários documentos Markdown em `data_dictionaries` (`source_id`, `title`, `scope`, `content`, `active`). O título é único por fonte; o conteúdo é limitado a 50 mil caracteres.
@@ -180,7 +191,6 @@ MCP_TOKEN_KEY=                 # 32 bytes em base64; criptografa tokens e segred
 PUBLIC_URL=http://localhost:5173
 DATABASE_URL=                  # vazio no local: usa PGlite
 PORT=8080
-DEV_USER_NAME=Você
 ```
 
 Regras:
@@ -190,7 +200,8 @@ Regras:
 - `.env.example` lista as variáveis sem valores reais.
 - `.env` nunca é commitado.
 - A tela `/fontes` aceita token Bearer e headers, sempre criptografados no banco; a API nunca devolve o segredo, só `hasSecret`.
-- Enquanto não houver autenticação de usuários, a gestão de fontes é para uso local. Não publique o app com segredos reais antes da fase de autenticação.
+- A gestão de fontes e dicionários é restrita ao papel `admin`. Ainda não há compartilhamento de conversas nem convite de novos usuários.
+- `AUTH_TEST_BYPASS=1` existe **apenas para testes** e é ignorado quando `NODE_ENV=production`.
 
 ## Fluxo de chat e dashboards
 
@@ -214,6 +225,10 @@ Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem a
 GET    /api/health
 GET    /api/me
 GET    /api/config
+GET    /api/auth/me
+POST   /api/auth/register
+POST   /api/auth/login
+POST   /api/auth/logout
 GET    /api/openapi.json
 GET    /api/docs
 
@@ -282,7 +297,7 @@ Enquanto o scaffold não existir, esses comandos são o alvo a implementar no M0
 - **Segurança:** não logue tokens, cabeçalhos de autorização, SQL com valores sensíveis nem payloads de MCP. Não exponha campos internos em respostas.
 - **Somente leitura:** jamais inclua uma ferramenta MCP de escrita na allowlist da v1, mesmo que o servidor a ofereça.
 - **Não remova** `/api/health`, o healthcheck do Dockerfile nem o tratamento de `SIGTERM` no servidor.
-- **Não adicione** autenticação, cadastro, papéis ou compartilhamento na v1; apenas preserve a costura (`ownerId`, `createdBy`, `currentUser()`). A tela de fontes com segredos é local até essa fase.
+- **Não adicione** cadastro público, convites, compartilhamento de conversas ou tokens MCP por pessoa nesta fase. A autenticação e os papéis básicos já existem; o próximo passo é o compartilhamento.
 - **Uma conversa usa uma fonte.** Consulta cruzada entre fontes está fora da v1; dashboards guardam a fonte de origem.
 - **Não adicione PWA** na v1.
 - **Commits:** mensagens curtas no imperativo, em português. Um commit por mudança coerente.

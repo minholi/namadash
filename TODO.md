@@ -40,7 +40,7 @@ A fonte de dados é plugável. Qualquer servidor MCP de dados pode ser conectado
 | IA | OpenAI Responses API, com loop de ferramentas e streaming SSE |
 | MCP | `@modelcontextprotocol/sdk`, Streamable HTTP; stdio como opção secundária |
 | Fonte padrão | a semeada do `.env`; sem ela, `simulated` (schema `demo` em PGlite em memória) |
-| Autenticação da v1 | Nenhuma; usuário local fixo com costura para auth futura |
+| Autenticação da v1 | E-mail + senha, sessão HttpOnly; primeiro usuário é admin |
 | Dashboards | Componentes A2UI + `QueryDef { id, title, tool, args }` |
 | Números | Sempre em snapshots versionados; nunca fixos no componente |
 | Atualização | Intervalos permitidos: 5, 15, 30, 60, 360 e 1440 minutos, ou `null` (congelada) |
@@ -101,7 +101,7 @@ Objetivo: provar o produto de ponta a ponta sem depender de MCP nem de IA real.
 
 **Concluído.** 92 testes passando. Fluxo de demonstração verificado por HTTP e por captura de tela do app (dashboard com indicadores, linha, pizza, tabela e botão de aprofundamento).
 
-**Ressalva de auditoria:** o `npm audit --omit=dev` reporta vulnerabilidades altas no Zod 3 transitivo dos pacotes `@a2ui/*` e de `@hono/zod-openapi` 0.19. Não há versão 3.x corrigida; a correção exige Zod 4, que os pacotes A2UI ainda não aceitam. Risco aceito na v1 (single-user, sem exposição pública e com validação limitada a 200 componentes). Revisitar quando o A2UI suportar Zod 4 ou quando a autenticação entrar. Alternativa futura: trocar o renderizador A2UI por um catálogo próprio com Zod 4.
+**Ressalva de auditoria:** o `npm audit --omit=dev` reporta vulnerabilidades altas no Zod 3 transitivo dos pacotes `@a2ui/*` e de `@hono/zod-openapi` 0.19. Não há versão 3.x corrigida; a correção exige Zod 4, que os pacotes A2UI ainda não aceitam. Risco aceito enquanto o app não for exposto publicamente (a autenticação já entrou, mas o deploy público ainda não). Revisitar antes de publicar ou quando o A2UI suportar Zod 4. Alternativa futura: trocar o renderizador A2UI por um catálogo próprio com Zod 4.
 
 ### M2 — MCP genérico
 
@@ -195,15 +195,32 @@ Objetivo: deixar a v1 confiável e fácil de operar.
 
 **Aceite:** uso contínuo sem vazamento de segredo, com métricas visíveis e limites funcionando.
 
-### Depois da v1 — Usuários e compartilhamento
+### M5 — Autenticação e autorização (concluído)
 
-- [ ] Provedor de autenticação (a definir: e-mail/senha, magic link ou OAuth)
-- [ ] Tabela `users`, sessão e `currentUser()` real
-- [ ] Papéis (`roles`) e proteção de rotas
-- [ ] Dono por conversa e compartilhamento com níveis ler/editar
+Objetivo: permitir publicar o app sem deixar fontes, segredos e conversas abertos.
+
+- [x] Provedor local: e-mail + senha, hash `scrypt`
+- [x] Tabelas `users` e `sessions`; sessão em cookie HttpOnly de 7 dias
+- [x] Primeiro cadastro vira `admin` e herda os dados do usuário `local`
+- [x] `currentUser()` real e rotas protegidas (401 sem sessão)
+- [x] Papéis: `admin` gerencia fontes/dicionários; `member` usa o chat e as fontes
+- [x] Tela de primeiro acesso e login; logout no cabeçalho
+- [x] Testes de cadastro, login, logout, posse dos dados e bloqueio de membro
+- [ ] Convite/criação de novos usuários
+- [ ] Compartilhamento de conversas com níveis ler/editar
 - [ ] Tokens MCP por pessoa
 - [ ] Auditoria de acesso e ações
-- [ ] Migração dos dados existentes do usuário local para o primeiro usuário real
+- [ ] Reset de senha e rate limit de login
+
+**Aceite:** sem sessão, nenhuma rota de conversa/fonte responde; o primeiro admin acessa o acervo antigo; membros não alteram fontes.
+
+### Depois da v1 — Compartilhamento e operação multiusuário
+
+- [ ] Convite de usuários e tela de administração
+- [ ] Compartilhamento de conversas e dashboards
+- [ ] Tokens MCP por pessoa
+- [ ] Auditoria de acesso e ações
+- [ ] Reset de senha
 
 ## Critérios de aceite da v1
 

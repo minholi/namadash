@@ -11,14 +11,14 @@ export const setupDb = () => (migrated ??= migrateDb());
 
 /** A API do app, chamada como o navegador faria (v1 não tem autenticação). */
 export const app = createApp();
-export async function call(method: string, path: string, body?: unknown) {
+export async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const res = await app.request(path, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = (await res.json().catch(() => null)) as Record<string, any> | null;
-  return { status: res.status, body: json ?? {} };
+  return { status: res.status, body: json ?? {}, headers: res.headers };
 }
 
 export async function newConversation() {

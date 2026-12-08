@@ -4,6 +4,16 @@ Converse com os dados: a IA consulta uma fonte via **MCP** e monta dashboards ao
 
 As fontes são plugáveis: qualquer servidor MCP de dados somente leitura pode ser cadastrado na tela **Fontes**. Cada conversa usa uma fonte, e cada dashboard guarda a fonte de onde vieram os números. Sem MCP, o app roda com **dados simulados**.
 
+## Primeiro acesso
+
+Na primeira subida, o app pede para criar a **conta de administrador** (nome, e-mail e senha de pelo menos 8 caracteres). Essa conta:
+
+- administra fontes, segredos e dicionários;
+- herda as conversas, dashboards e mensagens que existiam antes da autenticação;
+- mantém a sessão por 7 dias em um cookie HttpOnly.
+
+Não há cadastro público depois do primeiro usuário. Novos usuários, convites e compartilhamento de conversas ficam para a próxima fase. Se a senha for perdida, o caminho seguro é restaurar um backup ou redefinir pelo banco (script de reset ainda não existe).
+
 ## Rodar no computador
 
 ```bash

@@ -1,7 +1,16 @@
-export type Me = {
+export type AuthUser = {
   id: string;
   name: string;
+  email: string;
+  role: "admin" | "member";
 };
+
+export type AuthState = {
+  user: AuthUser | null;
+  hasUsers: boolean;
+};
+
+export type Me = AuthUser;
 
 export type AppConfig = {
   name: string;

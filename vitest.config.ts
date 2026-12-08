@@ -12,6 +12,7 @@ export default mergeConfig(
         PGLITE_DIR: "memory://",
         LOG_LEVEL: "silent",
         OPENAI_API_KEY: "",
+        AUTH_TEST_BYPASS: "1",
         MCP_TOKEN_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
       },
       testTimeout: 20_000,

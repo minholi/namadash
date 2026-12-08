@@ -1,7 +1,7 @@
 import { Scalar } from "@scalar/hono-api-reference";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
-import { currentUser } from "./auth";
+import { getSessionUser, sessionToken, testUser } from "./auth";
 import { logger } from "./logger";
 import { APP_NAME, APP_VERSION } from "./meta";
 import { api } from "./routes";
@@ -27,8 +27,38 @@ export function createApp() {
   app.use("/api/*", async (c, next) => {
     const requestId = c.req.header("x-request-id")?.slice(0, 120) || crypto.randomUUID();
     c.set("requestId", requestId);
-    c.set("user", currentUser(c));
     c.header("x-request-id", requestId);
+
+    let user = await getSessionUser(sessionToken(c));
+    if (!user && process.env.NODE_ENV !== "production" && process.env.AUTH_TEST_BYPASS === "1") user = testUser();
+    c.set("user", user);
+
+    const path = c.req.path;
+    const publicPath =
+      path === "/api/health" ||
+      path === "/api/config" ||
+      path === "/api/openapi.json" ||
+      path === "/api/docs" ||
+      path.startsWith("/api/auth/") ||
+      path === "/api/source/callback" ||
+      /^\/api\/sources\/[^/]+\/oauth\/callback$/.test(path);
+
+    if (!user && !publicPath) {
+      logger.info({ requestId, method: c.req.method, path, status: 401, durationMs: 0 }, "http");
+      return c.json({ error: "Faça login para continuar." }, 401);
+    }
+
+    const method = c.req.method;
+    const adminOnly =
+      ((path === "/api/source" || path.startsWith("/api/source/")) && path !== "/api/source/callback") ||
+      (method !== "GET" && /^\/api\/sources\/[^/]+\/(probe|connect|disconnect)$/.test(path)) ||
+      (method !== "GET" && /^\/api\/sources\/[^/]+\/dictionaries/.test(path)) ||
+      (method === "POST" && path === "/api/sources") ||
+      (method !== "GET" && /^\/api\/sources\/[^/]+$/.test(path));
+    if (adminOnly && user?.role !== "admin") {
+      logger.info({ requestId, method, path, status: 403, durationMs: 0 }, "http");
+      return c.json({ error: "Apenas administradores podem gerenciar fontes e dicionários." }, 403);
+    }
 
     const startedAt = performance.now();
     await next();
@@ -36,7 +66,7 @@ export function createApp() {
       {
         requestId,
         method: c.req.method,
-        path: c.req.path,
+        path,
         status: c.res.status,
         durationMs: Math.round(performance.now() - startedAt),
       },

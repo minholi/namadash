@@ -23,6 +23,37 @@ export type ParamDef = {
 /** Intervalos de atualização automática oferecidos na tela, em minutos. */
 export const REFRESH_MINUTES = [5, 15, 30, 60, 360, 1440] as const;
 
+/** Usuários da aplicação. O primeiro cadastro vira administrador e herda os dados do usuário local antigo. */
+export type UserRole = "admin" | "member";
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    role: text("role").notNull().default("member"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("users_email_unique").on(t.email)],
+);
+
+/** Sessões de login; guardamos apenas o hash do token que vai no cookie. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
+);
+
 /** Fonte simulada embutida; o ID é fixo para a migração conseguir apontar conversas antigas para ela. */
 export const SIMULATED_SOURCE_ID = "00000000-0000-4000-8000-000000000001";
 

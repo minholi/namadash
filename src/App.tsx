@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, LayoutGrid, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
+import { BarChart3, Database, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
+import { AuthPage } from "@/components/AuthPage";
 import { ChatPane } from "@/components/ChatPane";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ConversationList } from "@/components/ConversationList";
@@ -11,7 +12,7 @@ import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
 import { cycleTheme, useTheme, useThemePreference } from "@/lib/theme";
 import type { SourceSummary } from "@/lib/source";
-import type { AppConfig, ChatMessage, Conversation, ConversationSummary, Me } from "@/lib/types";
+import type { AppConfig, AuthState, ChatMessage, Conversation, ConversationSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // A dashboard (A2UI + Recharts) é o maior pedaço do bundle: só chega quando há uma para mostrar.
@@ -23,11 +24,11 @@ export default function App() {
   const queryClient = useQueryClient();
   const activeId = routeId ?? null;
 
-  const meQuery = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/me"), retry: false });
+  const authQuery = useQuery({ queryKey: ["auth"], queryFn: () => api<AuthState>("/api/auth/me"), retry: false });
   const configQuery = useQuery({ queryKey: ["config"], queryFn: () => api<AppConfig>("/api/config"), retry: false });
-  const listQuery = useQuery({ queryKey: ["conversations"], queryFn: () => api<ConversationSummary[]>("/api/conversations") });
-  const sourcesQuery = useQuery({ queryKey: ["sources"], queryFn: () => api<SourceSummary[]>("/api/sources") });
-  const me = meQuery.data;
+  const user = authQuery.data?.user ?? null;
+  const listQuery = useQuery({ queryKey: ["conversations"], queryFn: () => api<ConversationSummary[]>("/api/conversations"), enabled: Boolean(user) });
+  const sourcesQuery = useQuery({ queryKey: ["sources"], queryFn: () => api<SourceSummary[]>("/api/sources"), enabled: Boolean(user) });
   const config = configQuery.data;
   const items = listQuery.data ?? [];
   const sources = sourcesQuery.data ?? [];
@@ -68,6 +69,14 @@ export default function App() {
   useEffect(() => {
     if (sourceId) localStorage.setItem("namadash:fonte", sourceId);
   }, [sourceId]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      queryClient.setQueryData<AuthState>(["auth"], (old) => ({ user: null, hasUsers: old?.hasUsers ?? true }));
+    };
+    window.addEventListener("namadash:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("namadash:unauthorized", onUnauthorized);
+  }, [queryClient]);
 
   // A região viva fica fora das abas: no celular, a resposta continua sendo anunciada mesmo com a dashboard aberta.
   useEffect(() => {
@@ -255,9 +264,9 @@ export default function App() {
   const send = useCallback(
     async (text: string) => {
       const id = activeRef.current;
-      if (!id || !me) return;
+      if (!id || !user) return;
       const stamp = Date.now();
-      setMessages((m) => [...m, { id: `u${stamp}`, role: "user", content: text, authorId: me.id }, { id: `a${stamp}`, role: "assistant", content: "", authorId: null }]);
+      setMessages((m) => [...m, { id: `u${stamp}`, role: "user", content: text, authorId: user.id }, { id: `a${stamp}`, role: "assistant", content: "", authorId: null }]);
       setBusy(true);
       setStatus("Pensando…");
       try {
@@ -286,8 +295,17 @@ export default function App() {
         await refreshList();
       }
     },
-    [me, loadConversation, refreshList],
+    [user, loadConversation, refreshList],
   );
+
+  async function logout() {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } finally {
+      queryClient.clear();
+      window.location.assign("/");
+    }
+  }
 
   const onDashboardAction = useCallback(
     (a: SurfaceAction) => {
@@ -299,14 +317,24 @@ export default function App() {
     [send],
   );
 
-  if (meQuery.error || configQuery.error) {
+  if (authQuery.isLoading) return <p className="p-8 text-muted-foreground">Carregando…</p>;
+  if (authQuery.error) {
     return (
       <main className="mx-auto max-w-xl p-8">
-        <p className="text-primary">{(meQuery.error ?? configQuery.error)?.message}</p>
+        <p className="text-primary">{authQuery.error.message}</p>
       </main>
     );
   }
-  if (!me) return <p className="p-8 text-muted-foreground">Carregando…</p>;
+  if (!user) {
+    return <AuthPage state={authQuery.data ?? { user: null, hasUsers: false }} onAuthenticated={() => void authQuery.refetch()} />;
+  }
+  if (configQuery.error) {
+    return (
+      <main className="mx-auto max-w-xl p-8">
+        <p className="text-primary">{configQuery.error.message}</p>
+      </main>
+    );
+  }
 
   const controls = conv && (
     <>
@@ -391,7 +419,12 @@ export default function App() {
         )}
         {conv && <div className="hidden shrink-0 items-center gap-2 lg:flex">{controls}</div>}
         <div className="ml-auto flex shrink-0 items-center gap-3">
-          <span className="hidden truncate text-xs text-muted-foreground xl:inline">{me.name}</span>
+          <span className="hidden max-w-40 truncate text-xs text-muted-foreground xl:inline" title={user.email}>
+            {user.name}
+          </span>
+          <Button variant="ghost" size="icon" onClick={logout} title="Sair" aria-label="Sair">
+            <LogOut />
+          </Button>
           <Button
             variant="ghost"
             size="icon"

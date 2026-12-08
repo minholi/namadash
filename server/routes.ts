@@ -11,7 +11,7 @@ import {
   refreshMinutesSchema,
   snapshotsOf,
 } from "./dashboards";
-import { currentUser } from "./auth";
+import { authenticate, clearSessionCookie, countUsers, createSession, currentUser, destroySession, registerFirstUser, sessionToken, sessionUser, setSessionCookie } from "./auth";
 import { db } from "./db";
 import { createDictionary, deleteDictionary, getDictionary, listDictionaries, updateDictionary, type DictionaryMeta } from "./dictionaries";
 import { healthState } from "./health";
@@ -56,6 +56,24 @@ export const api = new OpenAPIHono<AppEnv>({
 const HealthSchema = z.object({ ok: z.boolean(), draining: z.boolean().optional() }).openapi("Health");
 const MeSchema = z.object({ id: z.string(), name: z.string() }).openapi("Me");
 const ErrorSchema = z.object({ error: z.string() }).openapi("Error");
+
+const AuthUserSchema = z
+  .object({ id: z.string(), name: z.string(), email: z.string(), role: z.enum(["admin", "member"]) })
+  .openapi("AuthUser");
+
+const AuthStateSchema = z.object({ user: AuthUserSchema.nullable(), hasUsers: z.boolean() }).openapi("AuthState");
+
+const RegisterInput = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    email: z.string().trim().email().max(200),
+    password: z.string().min(8).max(200),
+  })
+  .openapi("RegisterInput");
+
+const LoginInput = z
+  .object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) })
+  .openapi("LoginInput");
 
 const ConfigSchema = z
   .object({
@@ -478,6 +496,83 @@ api.openapi(
     responses: { 200: { description: "Usuário atual.", content: { "application/json": { schema: MeSchema } } } },
   }),
   (c) => c.json(currentUser(c), 200),
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/auth/me",
+    tags: ["Autenticação"],
+    summary: "Usuário da sessão e se já existe conta",
+    responses: { 200: { description: "Estado da sessão.", content: { "application/json": { schema: AuthStateSchema } } } },
+  }),
+  async (c) => {
+    return c.json({ user: sessionUser(c), hasUsers: (await countUsers()) > 0 }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/auth/register",
+    tags: ["Autenticação"],
+    summary: "Cria a primeira conta de administrador",
+    request: { body: { content: { "application/json": { schema: RegisterInput } } } },
+    responses: {
+      200: { description: "Conta criada.", content: { "application/json": { schema: z.object({ user: AuthUserSchema }) } } },
+      409: { description: "Já existe uma conta.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    try {
+      const user = await registerFirstUser(c.req.valid("json"));
+      const session = await createSession(user.id);
+      setSessionCookie(c, session.token, session.expiresAt);
+      return c.json({ user }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível criar a conta." }, 409);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/auth/login",
+    tags: ["Autenticação"],
+    summary: "Entra com e-mail e senha",
+    request: { body: { content: { "application/json": { schema: LoginInput } } } },
+    responses: {
+      200: { description: "Login concluído.", content: { "application/json": { schema: z.object({ user: AuthUserSchema }) } } },
+      401: { description: "Credenciais inválidas.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    const body = c.req.valid("json");
+    try {
+      const user = await authenticate(body.email, body.password);
+      const session = await createSession(user.id);
+      setSessionCookie(c, session.token, session.expiresAt);
+      return c.json({ user }, 200);
+    } catch {
+      return c.json({ error: "E-mail ou senha incorretos." }, 401);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/auth/logout",
+    tags: ["Autenticação"],
+    summary: "Encerra a sessão",
+    responses: { 200: { description: "Sessão encerrada.", content: { "application/json": { schema: OkSchema } } } },
+  }),
+  async (c) => {
+    await destroySession(sessionToken(c));
+    clearSessionCookie(c);
+    return c.json({ ok: true }, 200);
+  },
 );
 
 api.openapi(
