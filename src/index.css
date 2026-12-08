@@ -231,6 +231,14 @@ a2ui-basic-row {
   gap: 1rem;
 }
 
+/* O Button padrão do catálogo básico usa a cor de texto de "secondary", que não contrasta
+   com a superfície clara/escura. Dentro das dashboards, o texto do botão padrão segue o foreground. */
+.dashboard-canvas a2ui-basic-button {
+  --a2ui-color-on-secondary: hsl(var(--foreground));
+  --a2ui-color-secondary-hover: hsl(var(--muted));
+  --a2ui-color-primary-hover: hsl(var(--primary) / 0.9);
+}
+
 /* Fileiras de cards viram uma grade: todos os cards da mesma linha ficam com a mesma largura.
    Sem isso, o terceiro indicador desce sozinho e fica com uma largura diferente dos outros. */
 .dashboard-canvas a2ui-basic-row:has(> a2ui-card) {
