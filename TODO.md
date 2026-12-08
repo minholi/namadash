@@ -186,7 +186,7 @@ Objetivo: deixar a v1 confiável e fácil de operar.
 - [x] `ai_runs` com modelo, tokens, latência, ferramentas e erros
 - [x] Timeouts e limites de tamanho para chamadas MCP
 - [ ] Cliente TypeScript gerado do OpenAPI no front
-- [ ] Testes de contrato para respostas (campos internos nunca vazam)
+- [x] Testes de contrato para respostas (campos internos nunca vazam)
 - [x] Testes de SSE e cancelamento de requisição
 - [ ] Revisão de acessibilidade e responsividade
 - [x] Scripts `db:backup` e `db:restore` para o PGlite, com proteção contra banco aberto
