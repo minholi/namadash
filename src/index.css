@@ -321,11 +321,29 @@ dialog.namadash-dialog:modal {
   background: hsl(var(--card));
 }
 
+/* Entrada discreta dos cards: só opacidade, para não interferir em cabeçalhos sticky. */
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-canvas .dash-card {
+    animation: dash-card-in 320ms ease-out;
+  }
+}
+
+@keyframes dash-card-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: desliga só o movimento ambiente. Cores, bordas e sombras continuam
+   com transição — o reset global de 0.01ms prejudicava esses feedbacks. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+  .animate-spin,
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce {
+    animation: none !important;
   }
 }

@@ -38,6 +38,7 @@ import {
 import {
   axisOptions,
   categoryAxis,
+  chartAnimation,
   ChartBox,
   Empty,
   format,
@@ -50,6 +51,7 @@ import {
   shade,
   tick,
   toNumber,
+  useChartRows,
   useChartStyle,
   yWidth,
   type Format,
@@ -200,7 +202,7 @@ const BarChartApi = {
 
 const BarChart = createComponentImplementation(BarChartApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), props.series.map((x) => x.key));
+  const rows = useChartRows(props.data, props.series.map((x) => x.key));
   const horizontal = Boolean(props.horizontal);
   const stacked = Boolean(props.stacked || props.percent);
   const valueTick = props.percent ? percentTick : (v: unknown) => tick(v, props.format);
@@ -229,7 +231,7 @@ const BarChart = createComponentImplementation(BarChartApi, ({ props }) => {
           {(props.legend ?? props.series.length > 1) && <Legend {...s.legendProps} />}
           {props.series.map((x, i) => (
             <Bar
-              isAnimationActive={false}
+              {...chartAnimation(rows.length)}
               key={x.key}
               dataKey={x.key}
               name={x.label ?? x.key}
@@ -283,7 +285,7 @@ const LineChartApi = {
 
 const LineChart = createComponentImplementation(LineChartApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), props.series.map((x) => x.key));
+  const rows = useChartRows(props.data, props.series.map((x) => x.key));
   return (
     <ChartBox title={props.title} empty={rows.length === 0} height={props.height}>
       <ResponsiveContainer>
@@ -294,7 +296,7 @@ const LineChart = createComponentImplementation(LineChartApi, ({ props }) => {
           <Tooltip formatter={(v) => formatValue(v, props.format)} {...s.tooltip} />
           {(props.legend ?? props.series.length > 1) && <Legend {...s.legendProps} />}
           {props.series.map((x, i) => (
-            <Line isAnimationActive={false} key={x.key} type="monotone" dataKey={x.key} name={x.label ?? x.key} stroke={s.colors[i % s.colors.length]} strokeWidth={2.25} dot={rows.length < 25 ? { r: 3, strokeWidth: 2, fill: "hsl(var(--card))" } : false} activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--card))" }}>
+            <Line {...chartAnimation(rows.length)} key={x.key} type="monotone" dataKey={x.key} name={x.label ?? x.key} stroke={s.colors[i % s.colors.length]} strokeWidth={2.25} dot={rows.length < 25 ? { r: 3, strokeWidth: 2, fill: "hsl(var(--card))" } : false} activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--card))" }}>
               {props.showValues && <LabelList dataKey={x.key} position="top" formatter={(v) => tick(v, props.format)} fill={s.muted} fontSize={10} />}
             </Line>
           ))}
@@ -333,13 +335,13 @@ const PieChartApi = {
 
 const PieChart = createComponentImplementation(PieChartApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), [props.valueKey]);
+  const rows = useChartRows(props.data, [props.valueKey]);
   const total = rows.reduce((sum, r) => sum + (typeof r[props.valueKey] === "number" ? (r[props.valueKey] as number) : 0), 0);
   return (
     <ChartBox title={props.title} empty={rows.length === 0} height={props.height}>
       <ResponsiveContainer>
         <RPieChart>
-          <Pie isAnimationActive={false}
+          <Pie {...chartAnimation(rows.length, 24)}
             data={rows}
             dataKey={props.valueKey}
             nameKey={props.nameKey}

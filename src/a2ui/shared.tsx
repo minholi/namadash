@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from "react";
+import { Component, useMemo, type ReactNode } from "react";
 import { z } from "zod";
 import { useTheme } from "@/lib/theme";
 
@@ -140,6 +140,25 @@ export function numericRows(rows: Row[], keys: string[]): Row[] {
     }
     return copy;
   });
+}
+
+/**
+ * Recharts anima de novo quando a referência dos dados muda. Memoizar aqui evita que um
+ * re-render do chat/tema/resize faça o gráfico inteiro animar outra vez. A assinatura das
+ * chaves entra na dependência para o memo continuar correto quando o schema muda.
+ */
+export function useChartRows(data: unknown, keys: string[]): Row[] {
+  const signature = keys.join("\u0000");
+  return useMemo(() => numericRows(rowsOf(data), keys), [data, signature]);
+}
+
+/** Entrada curta e suave; desligada em séries grandes e respeitando prefers-reduced-motion. */
+export function chartAnimation(points: number, maxPoints = 300) {
+  return {
+    isAnimationActive: points > maxPoints ? (false as const) : ("auto" as const),
+    animationDuration: 500,
+    animationEasing: "ease-out" as const,
+  };
 }
 
 // ---------- frame ----------

@@ -76,7 +76,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
                     className="group flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-left text-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/60"
                   >
                     {s}
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
                   </button>
                 ))}
               </div>

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { createComponentImplementation } from "@a2ui/react";
 import { CommonSchemas } from "@a2ui/web_core/v1_0";
 import {
@@ -34,6 +34,7 @@ import {
 import { z } from "zod";
 import {
   axisOptions,
+  chartAnimation,
   ChartBox,
   Empty,
   format,
@@ -45,6 +46,7 @@ import {
   shade,
   tick,
   toNumber,
+  useChartRows,
   useChartStyle,
   yWidth,
   categoryAxis,
@@ -103,7 +105,7 @@ export const AreaChart = createComponentImplementation(AreaChartApi, ({ props })
   const s = useChartStyle();
   const gradient = `area-${useId().replace(/:/g, "")}`;
   const keys = props.series.map((x) => x.key);
-  const rows = numericRows(rowsOf(props.data), keys);
+  const rows = useChartRows(props.data, keys);
   const stacked = Boolean(props.stacked || props.percent);
   return (
     <ChartBox title={props.title} empty={rows.length === 0} height={props.height}>
@@ -125,7 +127,7 @@ export const AreaChart = createComponentImplementation(AreaChartApi, ({ props })
           {(props.legend ?? props.series.length > 1) && <Legend {...s.legendProps} />}
           {props.series.map((x, i) => (
             <Area
-              isAnimationActive={false}
+              {...chartAnimation(rows.length)}
               key={x.key}
               type="monotone"
               dataKey={x.key}
@@ -175,7 +177,7 @@ const ComposedChartApi = {
 
 export const ComposedChart = createComponentImplementation(ComposedChartApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), props.series.map((x) => x.key));
+  const rows = useChartRows(props.data, props.series.map((x) => x.key));
   const hasRight = props.series.some((x) => x.axis === "right");
   const fmtOf = (key: unknown): Format => props.series.find((x) => x.key === key)?.format ?? (props.series.find((x) => x.key === key)?.axis === "right" ? props.rightFormat : props.format);
   // Areas first, then bars, then lines: lines stay readable on top.
@@ -207,18 +209,18 @@ export const ComposedChart = createComponentImplementation(ComposedChartApi, ({ 
             ) : null;
             if (x.kind === "line")
               return (
-                <Line isAnimationActive={false} key={x.key} yAxisId={yAxisId} type="monotone" dataKey={x.key} name={x.label ?? x.key} stroke={x.color} strokeWidth={2.25} dot={rows.length < 25 ? { r: 3, strokeWidth: 2, fill: "hsl(var(--card))" } : false} activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--card))" }}>
+                <Line {...chartAnimation(rows.length)} key={x.key} yAxisId={yAxisId} type="monotone" dataKey={x.key} name={x.label ?? x.key} stroke={x.color} strokeWidth={2.25} dot={rows.length < 25 ? { r: 3, strokeWidth: 2, fill: "hsl(var(--card))" } : false} activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--card))" }}>
                   {labels}
                 </Line>
               );
             if (x.kind === "area")
               return (
-                <Area isAnimationActive={false} key={x.key} yAxisId={yAxisId} type="monotone" dataKey={x.key} name={x.label ?? x.key} stroke={x.color} fill={x.color} fillOpacity={0.3} strokeWidth={2}>
+                <Area {...chartAnimation(rows.length)} key={x.key} yAxisId={yAxisId} type="monotone" dataKey={x.key} name={x.label ?? x.key} stroke={x.color} fill={x.color} fillOpacity={0.3} strokeWidth={2}>
                   {labels}
                 </Area>
               );
             return (
-              <Bar isAnimationActive={false} key={x.key} yAxisId={yAxisId} dataKey={x.key} name={x.label ?? x.key} fill={x.color} radius={2} stackId={props.stacked ? `stack-${yAxisId}` : undefined}>
+              <Bar {...chartAnimation(rows.length)} key={x.key} yAxisId={yAxisId} dataKey={x.key} name={x.label ?? x.key} fill={x.color} radius={2} stackId={props.stacked ? `stack-${yAxisId}` : undefined}>
                 {labels}
               </Bar>
             );
@@ -256,12 +258,19 @@ const ScatterChartApi = {
 export const ScatterChart = createComponentImplementation(ScatterChartApi, ({ props }) => {
   const s = useChartStyle();
   const keys = [props.xKey, props.yKey, ...(props.sizeKey ? [props.sizeKey] : [])];
-  const rows = numericRows(rowsOf(props.data), keys).filter((r) => typeof r[props.xKey] === "number" && typeof r[props.yKey] === "number");
-  const groups = new Map<string, Row[]>();
-  for (const r of rows) {
-    const g = props.groupKey ? String(r[props.groupKey] ?? "—") : "";
-    groups.set(g, [...(groups.get(g) ?? []), r]);
-  }
+  const numeric = useChartRows(props.data, keys);
+  const rows = useMemo(
+    () => numeric.filter((r) => typeof r[props.xKey] === "number" && typeof r[props.yKey] === "number"),
+    [numeric, props.xKey, props.yKey],
+  );
+  const groups = useMemo(() => {
+    const result = new Map<string, Row[]>();
+    for (const r of rows) {
+      const g = props.groupKey ? String(r[props.groupKey] ?? "—") : "";
+      result.set(g, [...(result.get(g) ?? []), r]);
+    }
+    return result;
+  }, [rows, props.groupKey]);
   const tip = ({ active, payload }: { active?: boolean; payload?: readonly { payload?: Row }[] }) => {
     const row = active ? payload?.[0]?.payload : undefined;
     if (!row) return null;
@@ -294,7 +303,7 @@ export const ScatterChart = createComponentImplementation(ScatterChartApi, ({ pr
           <Tooltip content={tip} cursor={{ strokeDasharray: "3 3" }} />
           {(props.legend ?? (groups.size > 1 && Boolean(props.groupKey))) && <Legend {...s.legendProps} />}
           {[...groups.entries()].map(([name, list], i) => (
-            <Scatter isAnimationActive={false} key={name} name={name || "Pontos"} data={list} fill={s.colors[i % s.colors.length]} fillOpacity={0.75} />
+            <Scatter {...chartAnimation(rows.length, 120)} key={name} name={name || "Pontos"} data={list} fill={s.colors[i % s.colors.length]} fillOpacity={0.75} />
           ))}
         </RScatterChart>
       </ResponsiveContainer>
@@ -320,7 +329,7 @@ const RadarChartApi = {
 
 export const RadarChart = createComponentImplementation(RadarChartApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), props.series.map((x) => x.key));
+  const rows = useChartRows(props.data, props.series.map((x) => x.key));
   return (
     <ChartBox title={props.title} empty={rows.length === 0} height={props.height ?? 300}>
       <ResponsiveContainer>
@@ -331,7 +340,7 @@ export const RadarChart = createComponentImplementation(RadarChartApi, ({ props 
           <Tooltip formatter={(v) => formatValue(v, props.format)} {...s.tooltip} />
           {(props.legend ?? props.series.length > 1) && <Legend {...s.legendProps} />}
           {props.series.map((x, i) => (
-            <Radar isAnimationActive={false} key={x.key} name={x.label ?? x.key} dataKey={x.key} stroke={s.colors[i % s.colors.length]} fill={s.colors[i % s.colors.length]} fillOpacity={0.25} strokeWidth={2} />
+            <Radar {...chartAnimation(rows.length, 40)} key={x.key} name={x.label ?? x.key} dataKey={x.key} stroke={s.colors[i % s.colors.length]} fill={s.colors[i % s.colors.length]} fillOpacity={0.25} strokeWidth={2} />
           ))}
         </RRadarChart>
       </ResponsiveContainer>
@@ -348,7 +357,8 @@ const FunnelChartApi = {
 
 export const FunnelChart = createComponentImplementation(FunnelChartApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), [props.valueKey]).filter((r) => typeof r[props.valueKey] === "number");
+  const numeric = useChartRows(props.data, [props.valueKey]);
+  const rows = useMemo(() => numeric.filter((r) => typeof r[props.valueKey] === "number"), [numeric, props.valueKey]);
   const first = rows.length ? (rows[0][props.valueKey] as number) : 0;
   const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "—");
   return (
@@ -369,7 +379,7 @@ export const FunnelChart = createComponentImplementation(FunnelChartApi, ({ prop
                   </div>
                   <div className="relative h-8 w-full">
                     <div
-                      className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center justify-center rounded-md text-xs font-semibold text-white transition-[width] duration-500"
+                      className="absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center justify-center rounded-md text-xs font-semibold text-white transition-[width] duration-500 motion-reduce:transition-none"
                       style={{ width: `${first > 0 ? Math.max(4, (v / first) * 100) : 4}%`, minWidth: "3.75rem", background: s.colors[i % s.colors.length] }}
                     >
                       <span className="whitespace-nowrap px-1.5">{formatValue(v, props.format)}</span>
@@ -452,32 +462,39 @@ function TreemapCell(p: CellProps) {
 
 export const Treemap = createComponentImplementation(TreemapApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), [props.valueKey]).filter((r) => typeof r[props.valueKey] === "number" && (r[props.valueKey] as number) > 0);
-  const leaf = (r: Row) => ({ name: String(r[props.nameKey] ?? ""), size: r[props.valueKey] as number });
-  let nodes: unknown[];
-  const groupIndex = new Map<string, number>();
-  if (props.groupKey) {
-    const byGroup = new Map<string, Row[]>();
-    for (const r of rows) {
-      const g = String(r[props.groupKey!] ?? "—");
-      byGroup.set(g, [...(byGroup.get(g) ?? []), r]);
+  const numeric = useChartRows(props.data, [props.valueKey]);
+  const rows = useMemo(
+    () => numeric.filter((r) => typeof r[props.valueKey] === "number" && (r[props.valueKey] as number) > 0),
+    [numeric, props.valueKey],
+  );
+  const { nodes, groupIndex } = useMemo(() => {
+    const index = new Map<string, number>();
+    const leaf = (r: Row) => ({ name: String(r[props.nameKey] ?? ""), size: r[props.valueKey] as number });
+    let result: unknown[];
+    if (props.groupKey) {
+      const byGroup = new Map<string, Row[]>();
+      for (const r of rows) {
+        const g = String(r[props.groupKey] ?? "—");
+        byGroup.set(g, [...(byGroup.get(g) ?? []), r]);
+      }
+      result = [...byGroup.entries()].map(([name, list], i) => {
+        index.set(name, i);
+        return { name, children: list.map(leaf) };
+      });
+    } else {
+      result = rows.map(leaf);
     }
-    nodes = [...byGroup.entries()].map(([name, list], i) => {
-      groupIndex.set(name, i);
-      return { name, children: list.map(leaf) };
-    });
-  } else {
-    nodes = rows.map(leaf);
-  }
+    return { nodes: result, groupIndex: index };
+  }, [rows, props.groupKey, props.nameKey, props.valueKey]);
   const colorOf: CellProps["colorOf"] = (index, rootName) => s.colors[(props.groupKey ? (groupIndex.get(rootName ?? "") ?? 0) : (index ?? 0)) % s.colors.length];
   return (
     <ChartBox title={props.title} empty={nodes.length === 0} height={props.height ?? 300}>
       <ResponsiveContainer>
         <RTreemap
+          {...chartAnimation(rows.length, 60)}
           data={nodes as never}
           dataKey="size"
           nameKey="name"
-          isAnimationActive={false}
           content={<TreemapCell grouped={Boolean(props.groupKey)} colorOf={colorOf} fmt={props.format} border="hsl(var(--card))" />}
         >
           <Tooltip formatter={(v) => formatValue(v, props.format)} {...s.tooltip} />
@@ -597,20 +614,24 @@ const WaterfallApi = {
 
 export const WaterfallChart = createComponentImplementation(WaterfallApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), [props.valueKey]).filter((r) => typeof r[props.valueKey] === "number");
-  const truthy = (v: unknown) => v === true || v === "true" || v === "t" || v === 1 || v === "1" || v === "sim";
-  let running = 0;
-  const steps = rows.map((r) => {
-    const v = r[props.valueKey] as number;
-    const isTotal = props.totalKey ? truthy(r[props.totalKey]) : false;
-    const from = isTotal ? 0 : running;
-    const to = isTotal ? v : running + v;
-    running = to;
-    return { name: String(r[props.nameKey] ?? ""), range: [Math.min(from, to), Math.max(from, to)] as [number, number], delta: isTotal ? v : v, total: to, kind: isTotal ? "total" : v >= 0 ? "up" : "down" };
-  });
-  if (props.totalLabel && steps.length) {
-    steps.push({ name: props.totalLabel, range: [Math.min(0, running), Math.max(0, running)], delta: running, total: running, kind: "total" });
-  }
+  const numeric = useChartRows(props.data, [props.valueKey]);
+  const steps = useMemo(() => {
+    const rows = numeric.filter((r) => typeof r[props.valueKey] === "number");
+    const truthy = (v: unknown) => v === true || v === "true" || v === "t" || v === 1 || v === "1" || v === "sim";
+    let running = 0;
+    const result = rows.map((r) => {
+      const v = r[props.valueKey] as number;
+      const isTotal = props.totalKey ? truthy(r[props.totalKey]) : false;
+      const from = isTotal ? 0 : running;
+      const to = isTotal ? v : running + v;
+      running = to;
+      return { name: String(r[props.nameKey] ?? ""), range: [Math.min(from, to), Math.max(from, to)] as [number, number], delta: v, total: to, kind: isTotal ? "total" : v >= 0 ? "up" : "down" };
+    });
+    if (props.totalLabel && result.length) {
+      result.push({ name: props.totalLabel, range: [Math.min(0, running), Math.max(0, running)], delta: running, total: running, kind: "total" });
+    }
+    return result;
+  }, [numeric, props.valueKey, props.nameKey, props.totalKey, props.totalLabel]);
   const color = (kind: string) => (kind === "total" ? s.graphite : kind === "up" ? s.secondary : s.primary);
   const signed = (v: number, kind: string) => (kind === "total" ? formatValue(v, props.format) : `${v > 0 ? "+" : ""}${formatValue(v, props.format)}`);
   const tip = ({ active, payload }: { active?: boolean; payload?: readonly { payload?: (typeof steps)[number] }[] }) => {
@@ -633,7 +654,7 @@ export const WaterfallChart = createComponentImplementation(WaterfallApi, ({ pro
           <YAxis tickFormatter={(v) => tick(v, props.format)} {...s.axisProps} width={yWidth(props.yLabel, props.format)} label={yLabelOf(props.yLabel, s)} />
           <Tooltip content={tip} cursor={{ fill: "hsl(var(--muted))", opacity: 0.5 }} />
           <ReferenceLine y={0} stroke={s.muted} />
-          <Bar isAnimationActive={false} dataKey="range" radius={2}>
+          <Bar {...chartAnimation(steps.length, 80)} dataKey="range" radius={2}>
             {steps.map((st, i) => (
               <Cell key={i} fill={color(st.kind)} />
             ))}
@@ -796,18 +817,22 @@ function BoxShape({ x = 0, y = 0, width = 0, height = 0, payload, stroke, fill, 
 
 export const BoxPlot = createComponentImplementation(BoxPlotApi, ({ props }) => {
   const s = useChartStyle();
-  const rows = numericRows(rowsOf(props.data), [props.minKey, props.q1Key, props.medianKey, props.q3Key, props.maxKey]);
-  const boxes = rows
-    .filter((r) => [props.minKey, props.q1Key, props.medianKey, props.q3Key, props.maxKey].every((k) => typeof r[k] === "number"))
-    .map((r) => ({
-      name: String(r[props.xKey] ?? ""),
-      min: r[props.minKey] as number,
-      q1: r[props.q1Key] as number,
-      median: r[props.medianKey] as number,
-      q3: r[props.q3Key] as number,
-      max: r[props.maxKey] as number,
-      box: [r[props.q1Key] as number, r[props.q3Key] as number] as [number, number],
-    }));
+  const numeric = useChartRows(props.data, [props.minKey, props.q1Key, props.medianKey, props.q3Key, props.maxKey]);
+  const boxes = useMemo(
+    () =>
+      numeric
+        .filter((r) => [props.minKey, props.q1Key, props.medianKey, props.q3Key, props.maxKey].every((k) => typeof r[k] === "number"))
+        .map((r) => ({
+          name: String(r[props.xKey] ?? ""),
+          min: r[props.minKey] as number,
+          q1: r[props.q1Key] as number,
+          median: r[props.medianKey] as number,
+          q3: r[props.q3Key] as number,
+          max: r[props.maxKey] as number,
+          box: [r[props.q1Key] as number, r[props.q3Key] as number] as [number, number],
+        })),
+    [numeric, props.minKey, props.q1Key, props.medianKey, props.q3Key, props.maxKey, props.xKey],
+  );
   const lo = boxes.length ? Math.min(...boxes.map((b) => b.min)) : 0;
   const hi = boxes.length ? Math.max(...boxes.map((b) => b.max)) : 0;
   const pad = (hi - lo) * 0.05 || 1;
@@ -833,7 +858,7 @@ export const BoxPlot = createComponentImplementation(BoxPlotApi, ({ props }) => 
           <XAxis dataKey="name" {...s.axisProps} {...categoryAxis(boxes, "name")} label={xLabelOf(props.xLabel, s)} />
           <YAxis domain={[lo - pad, hi + pad]} tickFormatter={(v) => tick(v, props.format)} {...s.axisProps} width={yWidth(props.yLabel, props.format)} label={yLabelOf(props.yLabel, s)} />
           <Tooltip content={tip} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-          <Bar dataKey="box" maxBarSize={56} shape={<BoxShape stroke={s.primary} fill={s.primary} line={s.muted} />} isAnimationActive={false} />
+          <Bar {...chartAnimation(boxes.length, 80)} dataKey="box" maxBarSize={56} shape={<BoxShape stroke={s.primary} fill={s.primary} line={s.muted} />} />
         </RBarChart>
       </ResponsiveContainer>
     </ChartBox>
@@ -870,7 +895,7 @@ export const Progress = createComponentImplementation(ProgressApi, ({ props }) =
         </span>
       </div>
       <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-muted">
-        <div className="h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: `${Math.min(100, Math.max(0, (ratio ?? 0) * 100))}%`, background: color }} />
+        <div className="h-full rounded-full transition-[width] duration-700 ease-out motion-reduce:transition-none" style={{ width: `${Math.min(100, Math.max(0, (ratio ?? 0) * 100))}%`, background: color }} />
       </div>
       {props.caption ? <div className="mt-1.5 text-xs text-muted-foreground">{String(props.caption)}</div> : null}
     </div>
