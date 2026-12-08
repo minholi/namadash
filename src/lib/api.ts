@@ -8,7 +8,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const body = (await res.json().catch(() => null)) as (T & ApiError) | null;
   if (res.status === 401) window.dispatchEvent(new Event("namadash:unauthorized"));
   if (!res.ok) {
-    throw new Error(body?.error ?? `Não foi possível concluir o pedido (${res.status}).`);
+    const issue = body?.issues?.[0];
+    const detail = issue ? ` (${issue.campo}: ${issue.mensagem})` : "";
+    throw new Error(`${body?.error ?? `Não foi possível concluir o pedido (${res.status}).`}${detail}`);
   }
   return body as T;
 }
