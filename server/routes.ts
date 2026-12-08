@@ -49,6 +49,8 @@ import {
   type SourceRow,
 } from "./sources";
 import { disconnectOAuth } from "./sources/oauth";
+import { clientIp, listAudit, logAudit } from "./audit";
+import { acceptInvite, createInvite, inviteInfo } from "./invites";
 import { createRateLimit } from "./rate-limit";
 import { aiBudget, usageSummary } from "./usage";
 import type { AppEnv } from "./types";
@@ -93,6 +95,33 @@ const LoginInput = z
   .object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) })
   .openapi("LoginInput");
 
+const InviteInput = z
+  .object({
+    email: z.string().trim().email().max(200),
+    role: z.enum(["admin", "member"]).default("member"),
+  })
+  .openapi("InviteInput");
+
+const InviteAcceptInput = z
+  .object({ name: z.string().trim().min(1).max(80), password: z.string().min(8).max(200) })
+  .openapi("InviteAcceptInput");
+
+const InviteInfoSchema = z
+  .object({ email: z.string(), role: z.enum(["admin", "member"]), expiresAt: z.string() })
+  .openapi("InviteInfo");
+
+const InviteCreatedSchema = z
+  .object({
+    token: z.string(),
+    url: z.string(),
+    email: z.string(),
+    role: z.enum(["admin", "member"]),
+    expiresAt: z.string(),
+  })
+  .openapi("InviteCreated");
+
+const InviteTokenParam = z.object({ token: z.string().min(10).max(200).openapi({ param: { name: "token", in: "path" } }) });
+
 const UserSummarySchema = z
   .object({
     id: z.string(),
@@ -136,6 +165,27 @@ const ConfigSchema = z
 const UsageDaySchema = z
   .object({ date: z.string(), runs: z.number(), tokens: z.number(), errors: z.number(), latencyMs: z.number() })
   .openapi("UsageDay");
+
+const AuditEntrySchema = z
+  .object({
+    id: z.string(),
+    actorId: z.string().nullable(),
+    actorEmail: z.string().nullable(),
+    action: z.string(),
+    method: z.string(),
+    path: z.string(),
+    status: z.number().nullable(),
+    ip: z.string().nullable(),
+    metadata: z.record(z.unknown()).nullable(),
+    createdAt: z.string(),
+  })
+  .openapi("AuditEntry");
+
+const AuditQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).optional().default(50),
+  offset: z.coerce.number().int().min(0).optional().default(0),
+  action: z.string().trim().max(200).optional(),
+});
 
 const UsageSummarySchema = z
   .object({
@@ -670,17 +720,28 @@ api.openapi(
       const minutes = Math.ceil((attempt.resetAt - now) / 60_000);
       return c.json({ error: `Muitas tentativas. Tente de novo em ${minutes} minuto(s).` }, 429);
     }
+    const ip = clientIp(c.req.raw.headers);
     try {
       const user = await authenticate(body.email, body.password);
       loginAttempts.delete(key);
       const session = await createSession(user.id);
       setSessionCookie(c, session.token, session.expiresAt);
+      await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.login", method: "POST", path: "/api/auth/login", status: 200, ip });
       return c.json({ user }, 200);
     } catch {
       const current = loginAttempts.get(key);
       loginAttempts.set(key, {
         count: current && current.resetAt > now ? current.count + 1 : 1,
         resetAt: current && current.resetAt > now ? current.resetAt : now + LOGIN_WINDOW_MS,
+      });
+      await logAudit({
+        actorEmail: body.email.trim().toLowerCase(),
+        action: "auth.login_failed",
+        method: "POST",
+        path: "/api/auth/login",
+        status: 401,
+        ip,
+        metadata: { reason: "credenciais" },
       });
       return c.json({ error: "E-mail ou senha incorretos." }, 401);
     }
@@ -699,6 +760,117 @@ api.openapi(
     await destroySession(sessionToken(c));
     clearSessionCookie(c);
     return c.json({ ok: true }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/invites",
+    tags: ["Administração"],
+    summary: "Gera um convite de uso único (administrador)",
+    request: { body: { content: { "application/json": { schema: InviteInput } } } },
+    responses: {
+      200: { description: "Convite criado; o link só aparece uma vez.", content: { "application/json": { schema: InviteCreatedSchema } } },
+      409: { description: "E-mail já cadastrado.", content: { "application/json": { schema: ErrorSchema } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const body = c.req.valid("json");
+    try {
+      const invite = await createInvite({ email: body.email, role: body.role, createdBy: user.id });
+      return c.json({ ...invite, expiresAt: iso(invite.expiresAt) }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível criar o convite." }, 409);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/invites/{token}",
+    tags: ["Autenticação"],
+    summary: "Consulta um convite",
+    request: { params: InviteTokenParam },
+    responses: {
+      200: { description: "Convite válido.", content: { "application/json": { schema: InviteInfoSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const info = await inviteInfo(c.req.valid("param").token);
+    if (!info) return c.json({ error: "Convite inválido, expirado ou já utilizado." }, 404);
+    return c.json({ email: info.email, role: info.role as "admin" | "member", expiresAt: iso(info.expiresAt) }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/invites/{token}/accept",
+    tags: ["Autenticação"],
+    summary: "Aceita o convite e cria a conta",
+    request: {
+      params: InviteTokenParam,
+      body: { content: { "application/json": { schema: InviteAcceptInput } } },
+    },
+    responses: {
+      200: { description: "Conta criada e sessão iniciada.", content: { "application/json": { schema: z.object({ user: AuthUserSchema }) } } },
+      409: { description: "Convite inválido ou e-mail já cadastrado.", content: { "application/json": { schema: ErrorSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const { token } = c.req.valid("param");
+    const body = c.req.valid("json");
+    try {
+      const user = await acceptInvite(token, body);
+      const session = await createSession(user.id);
+      setSessionCookie(c, session.token, session.expiresAt);
+      await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.invite_accept", method: "POST", path: c.req.path, status: 200, ip: clientIp(c.req.raw.headers) });
+      return c.json({ user }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível aceitar o convite." }, 409);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/audit",
+    tags: ["Administração"],
+    summary: "Registro de auditoria (administrador)",
+    request: { query: AuditQuery },
+    responses: {
+      200: {
+        description: "Ações recentes.",
+        content: {
+          "application/json": {
+            schema: z.object({ items: z.array(AuditEntrySchema), total: z.number() }),
+          },
+        },
+      },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const query = c.req.valid("query");
+    const result = await listAudit({
+      limit: query.limit ?? 50,
+      offset: query.offset ?? 0,
+      action: query.action,
+    });
+    return c.json(
+      {
+        items: result.items.map((item) => ({ ...item, createdAt: iso(item.createdAt) })),
+        total: result.total,
+      },
+      200,
+    );
   },
 );
 

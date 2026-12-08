@@ -210,18 +210,19 @@ Objetivo: permitir publicar o app sem deixar fontes, segredos e conversas aberto
 - [x] Troca da própria senha e reset pelo admin (sessões antigas encerradas)
 - [x] Rate limit de login (5 falhas em 15 minutos)
 - [x] Compartilhamento de conversas com níveis leitura/edição
-- [ ] Convite por e-mail
+- [x] Convite por link de uso único (admin copia e envia)
+- [ ] Envio do convite por e-mail
 - [ ] Tokens MCP por pessoa
-- [ ] Auditoria de acesso e ações
+- [x] Auditoria de acesso e ações
 
 **Aceite:** sem sessão, nenhuma rota de conversa/fonte responde; o primeiro admin acessa o acervo antigo; membros não alteram fontes.
 
 ### Depois da v1 — Compartilhamento e operação multiusuário
 
-- [ ] Convite de usuários e tela de administração
+- [x] Convite de usuários e tela de administração
 - [ ] Compartilhamento de conversas e dashboards
 - [ ] Tokens MCP por pessoa
-- [ ] Auditoria de acesso e ações
+- [x] Auditoria de acesso e ações
 - [ ] Reset de senha
 
 ## Critérios de aceite da v1

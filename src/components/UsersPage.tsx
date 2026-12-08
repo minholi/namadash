@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, AlertTriangle, ArrowLeft, Loader2, Plus, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { Activity, AlertTriangle, ArrowLeft, Link2, Loader2, Plus, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -13,6 +13,7 @@ export function UsersPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [resetting, setResetting] = useState<UserSummary | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<UserSummary[]>("/api/users"), retry: false });
@@ -39,10 +40,16 @@ export function UsersPage() {
           </span>
           Usuários
         </h1>
-        <Button className="ml-auto" size="sm" onClick={() => setCreating(true)}>
-          <UserPlus />
-          Novo usuário
-        </Button>
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => setInviting(true)}>
+            <Link2 />
+            Convidar
+          </Button>
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <UserPlus />
+            Novo usuário
+          </Button>
+        </div>
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 space-y-4 p-4 sm:p-6">
@@ -129,6 +136,7 @@ export function UsersPage() {
           }}
         />
       )}
+      {inviting && <InviteDialog onClose={() => setInviting(false)} />}
       {resetting && (
         <ResetPasswordDialog
           user={resetting}
@@ -240,6 +248,110 @@ function formatLatency(value: number | null): string {
 function formatDay(value: string | undefined): string {
   if (!value) return "—";
   return new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}
+
+function InviteDialog({ onClose }: { onClose: () => void }) {
+  const dialogRef = useModalDialog(onClose);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"member" | "admin">("member");
+  const [error, setError] = useState<string | null>(null);
+  const [invite, setInvite] = useState<{ url: string; email: string; expiresAt: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const create = useMutation({
+    mutationFn: () =>
+      api<{ url: string; email: string; expiresAt: string }>("/api/invites", {
+        method: "POST",
+        body: JSON.stringify({ email, role }),
+      }),
+    onSuccess: (data) => setInvite(data),
+    onError: (e) => setError((e as Error).message),
+  });
+
+  async function copy() {
+    if (!invite) return;
+    try {
+      await navigator.clipboard.writeText(invite.url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Não foi possível copiar automaticamente. Selecione o link e copie manualmente.");
+    }
+  }
+
+  return (
+    <dialog ref={dialogRef} className="namadash-dialog namadash-dialog-sm" aria-labelledby="invite-title" {...({ closedby: "any" } as Record<string, string>)}>
+      <div className="rounded-2xl border border-border bg-card shadow-2xl">
+        <header className="flex items-start gap-3 border-b border-border p-5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary/15 text-secondary-strong">
+            <Link2 className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="invite-title" className="text-base font-semibold">
+              Convidar pessoa
+            </h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">Gere um link de uso único. Não enviamos e-mail; entregue o link por um canal seguro.</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon" onClick={() => dialogRef.current?.close()} aria-label="Fechar">
+            <X />
+          </Button>
+        </header>
+
+        {invite ? (
+          <div className="space-y-3 p-5">
+            <p className="rounded-lg border border-secondary/25 bg-secondary/10 p-2.5 text-sm text-secondary-strong" role="status">
+              Convite para <strong>{invite.email}</strong> criado. Ele expira em {new Date(invite.expiresAt).toLocaleDateString("pt-BR")}.
+            </p>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium">Link do convite</span>
+              <input className="field" readOnly value={invite.url} onFocus={(e) => e.currentTarget.select()} />
+            </label>
+            {error && <p className="text-sm text-primary" role="alert">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => void copy()}>
+                {copied ? "Copiado!" : "Copiar link"}
+              </Button>
+              <Button type="button" onClick={() => dialogRef.current?.close()}>
+                Fechar
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setError(null);
+              create.mutate();
+            }}
+            className="space-y-3 p-5"
+          >
+            <Field label="E-mail">
+              <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={200} autoFocus />
+            </Field>
+            <Field label="Papel">
+              <select className="field" value={role} onChange={(e) => setRole(e.target.value as "member" | "admin")}>
+                <option value="member">Membro — usa as fontes e conversa</option>
+                <option value="admin">Administrador — também gerencia fontes e usuários</option>
+              </select>
+            </Field>
+            {error && (
+              <p className="rounded-lg border border-primary/25 bg-primary/5 p-2.5 text-sm text-primary" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => dialogRef.current?.close()}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? <Loader2 className="animate-spin" /> : <Link2 />}
+                Gerar link
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </dialog>
+  );
 }
 
 function CreateUserDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {

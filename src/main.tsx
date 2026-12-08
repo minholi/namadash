@@ -10,6 +10,8 @@ import App from "./App";
 import { DictionariesPage } from "./components/DictionariesPage";
 import { SourcesPage } from "./components/SourcesPage";
 import { UsersPage } from "./components/UsersPage";
+import { AuditPage } from "./components/AuditPage";
+import { InvitePage } from "./components/InvitePage";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -26,6 +28,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/fontes" element={<SourcesPage />} />
           <Route path="/fontes/:id/dicionarios" element={<DictionariesPage />} />
           <Route path="/usuarios" element={<UsersPage />} />
+          <Route path="/auditoria" element={<AuditPage />} />
+          <Route path="/convite/:token" element={<InvitePage />} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

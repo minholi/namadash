@@ -203,6 +203,12 @@ A exportação usa o tema atual (claro ou escuro) e não depende do servidor. Em
 - **Frequência:** `CHAT_RATE_LIMIT` e `CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa.
 - **MCP:** chamadas têm timeout, conexão tem timeout e respostas grandes demais são recusadas com pedido de recorte menor.
 
+## Convites e auditoria
+
+Em **Usuários → Convidar**, o admin gera um link de uso único (7 dias) para uma pessoa criar a própria conta. Não há envio de e-mail: copie o link e entregue por um canal seguro. O convite define o e-mail e o papel; a pessoa escolhe nome e senha.
+
+Em **Auditoria** (admin), ficam registradas mutações da API, criação/aceite de convites e tentativas de login. O registro guarda autor, ação, caminho, status e IP — nunca senha, token ou conteúdo de mensagem.
+
 ## Acessibilidade e responsividade
 
 - Link **Pular para o conteúdo** no início do app e foco visível nos controles.

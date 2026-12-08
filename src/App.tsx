@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, KeyRound, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Share2, Sun, Trash2, Users } from "lucide-react";
+import { BarChart3, Database, KeyRound, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, ScrollText, Share2, Sun, Trash2, Users } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { AuthPage } from "@/components/AuthPage";
@@ -386,10 +386,16 @@ export default function App() {
         </div>
       </div>
       {user.role === "admin" && (
-        <Link to="/usuarios" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
-          <Users />
-          Gerenciar usuários
-        </Link>
+        <>
+          <Link to="/usuarios" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
+            <Users />
+            Gerenciar usuários
+          </Link>
+          <Link to="/auditoria" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
+            <ScrollText />
+            Auditoria
+          </Link>
+        </>
       )}
       <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setPasswordOpen(true)}>
         <KeyRound />

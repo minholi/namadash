@@ -2,6 +2,7 @@ import { Scalar } from "@scalar/hono-api-reference";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import { getSessionUser, sessionToken, testUser } from "./auth";
+import { clientIp, logAudit } from "./audit";
 import { logger } from "./logger";
 import { APP_NAME, APP_VERSION } from "./meta";
 import { api } from "./routes";
@@ -43,6 +44,8 @@ export function createApp() {
       path === "/api/auth/register" ||
       path === "/api/auth/login" ||
       path === "/api/auth/logout" ||
+      /^\/api\/invites\/[^/]+$/.test(path) ||
+      /^\/api\/invites\/[^/]+\/accept$/.test(path) ||
       path === "/api/source/callback" ||
       /^\/api\/sources\/[^/]+\/oauth\/callback$/.test(path);
 
@@ -61,7 +64,10 @@ export function createApp() {
       path === "/api/users" ||
       path.startsWith("/api/users/") ||
       path === "/api/admin/usage" ||
-      path.startsWith("/api/admin/");
+      path.startsWith("/api/admin/") ||
+      path === "/api/audit" ||
+      path.startsWith("/api/audit/") ||
+      (method === "POST" && path === "/api/invites");
     if (adminOnly && user?.role !== "admin") {
       logger.info({ requestId, method, path, status: 403, durationMs: 0 }, "http");
       return c.json({ error: "Apenas administradores podem acessar esta área." }, 403);
@@ -69,6 +75,19 @@ export function createApp() {
 
     const startedAt = performance.now();
     await next();
+
+    if (user && method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && path !== "/api/auth/login") {
+      await logAudit({
+        actorId: user.id,
+        actorEmail: user.email,
+        action: `${method} ${path}`,
+        method,
+        path,
+        status: c.res.status,
+        ip: clientIp(c.req.raw.headers),
+      });
+    }
+
     logger.info(
       {
         requestId,
