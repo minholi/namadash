@@ -234,6 +234,8 @@ Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem a
 
 **Narrativa da análise:** o prompt pede um plano curto antes das ferramentas, exploração de relações (período, canal, região, produto, meta), datas legíveis, 2–4 `Insight` na dashboard e 2–3 `Button` de aprofundamento. Depois de publicar, o chat deve trazer 3–5 achados e limitações, não apenas um resumo.
 
+**Exportação:** `src/lib/exportDashboard.ts` usa `html-to-image` para PNG/PDF, `jspdf` para o PDF e `fflate` para o ZIP de CSVs. Os imports são dinâmicos para não pesar o bundle da dashboard. Imagem/PDF capturam a aba ativa; CSV percorre `snapshot.data` de todas as consultas.
+
 **Animação:** os gráficos usam `chartAnimation()` de `src/a2ui/shared.tsx`: 500ms, `isAnimationActive="auto"` (o Recharts respeita `prefers-reduced-motion`) e desligamento automático em séries grandes. `useChartRows()` memoiza a conversão numérica para o Recharts não reanimar em re-renders de chat, tema ou resize. Cards usam um fade de opacidade de 320ms, só em `prefers-reduced-motion: no-preference`.
 
 **Limite de etapas:** o loop de ferramentas do chat usa `CHAT_MAX_STEPS` (padrão 40). Quando faltam 3 etapas, o modelo recebe um aviso para publicar e finalizar; se o limite acabar, a mensagem salva explica o motivo e como continuar. Também registra no log cada ferramenta (etapa, duração e erro) e o motivo de uma parada por limite ou desconexão.

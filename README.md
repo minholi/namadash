@@ -184,6 +184,16 @@ Nas dashboards, o padrão é: título com a conclusão, subtítulo com período/
 
 Cada resposta tem um orçamento de etapas de ferramentas (`CHAT_MAX_STEPS`, padrão **40**). Perto do fim, a IA recebe um aviso para parar de explorar, publicar o que já confirmou e fechar a resposta. Se o limite for atingido, a conversa explica o que aconteceu e como continuar — em vez de terminar no meio de uma frase.
 
+## Exportação
+
+No cabeçalho da dashboard, **Exportar** oferece:
+
+- **Imagem (PNG):** captura a aba ativa inteira, inclusive o que está fora da viewport.
+- **Documento (PDF):** gera um PDF A4 paisagem, dividindo dashboards longas em páginas.
+- **Planilhas (CSV .zip):** um CSV por consulta, com os dados da versão que está na tela.
+
+A exportação usa o tema atual (claro ou escuro) e não depende do servidor. Em dashboards com abas, imagem e PDF exportam a aba ativa; o CSV inclui todas as consultas.
+
 ## Controle, custos e limites
 
 - **Parar geração:** enquanto a IA trabalha, o botão de enviar vira um botão de parar. A resposta parcial fica salva com um aviso e pode ser continuada.

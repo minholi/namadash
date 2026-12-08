@@ -242,7 +242,7 @@ Objetivo: permitir publicar o app sem deixar fontes, segredos e conversas aberto
 - Consulta cruzada entre fontes na mesma conversa.
 - Histórico de versões e busca full-text nos dicionários.
 - Catálogo de métricas e glossário por fonte.
-- Exportação de dashboard (PDF/PNG/CSV).
+- [x] Exportação de dashboard (PDF/PNG/CSV).
 - Agendamento de atualização no servidor e envio por e-mail.
 - Comparação entre versões de uma dashboard.
 - Comentários e anotações nas dashboards.

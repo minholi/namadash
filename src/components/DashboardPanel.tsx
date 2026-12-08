@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronUp, Loader2, Lock, RefreshCw, Save, SlidersHorizontal, Snowflake, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { AlertTriangle, ChevronUp, Download, FileImage, FileSpreadsheet, FileText, Loader2, Lock, RefreshCw, Save, SlidersHorizontal, Snowflake, Trash2 } from "lucide-react";
 import { DashboardSurface, type SurfaceAction } from "@/a2ui/Surface";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { exportDashboardCsv, exportDashboardPdf, exportDashboardPng } from "@/lib/exportDashboard";
 import type { DashboardData, Snapshot, SnapshotMeta } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +65,7 @@ export function DashboardPanel({ dashboardId, reloadKey, onAction, onDeleted }: 
   const [lastTry, setLastTry] = useState(0);
   const inFlight = useRef(false);
   const generation = useRef(0); // ignores answers that arrive after the person switched dashboards
+  const exportRef = useRef<HTMLDivElement>(null);
 
   // The settings bar (filters, versions, refresh) can be folded to leave the whole panel to the dashboard. Remembered.
   const [headerOpen, setHeaderOpen] = useState(() => localStorage.getItem("namadash:cabecalho") !== "recolhido");
@@ -314,6 +316,7 @@ export function DashboardPanel({ dashboardId, reloadKey, onAction, onDeleted }: 
             >
               <RefreshCw className={cn(updating && "animate-spin")} />
             </Button>
+            <ExportMenu title={dash.title} queries={dash.queries} data={snapshot.data} targetRef={exportRef} onError={setError} />
             <Button
               variant={headerOpen ? "outline" : "ghost"}
               size="sm"
@@ -466,12 +469,102 @@ export function DashboardPanel({ dashboardId, reloadKey, onAction, onDeleted }: 
         )}
       </header>
       <div className={cn("dashboard-canvas min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 transition-opacity sm:p-5", busy === "manual" && "opacity-60")}>
-        <div className="mx-auto max-w-[1600px]">
+        <div ref={exportRef} className="mx-auto max-w-[1600px]">
           <DashboardSurface components={dash.components} data={snapshot.data} params={snapshot.params} onAction={onAction} />
         </div>
         {confirmDialog}
       </div>
     </div>
+  );
+}
+
+function ExportMenu({
+  title,
+  queries,
+  data,
+  targetRef,
+  onError,
+}: {
+  title: string;
+  queries: { id: string; title: string }[];
+  data: Record<string, unknown[]>;
+  targetRef: RefObject<HTMLDivElement>;
+  onError: (message: string) => void;
+}) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const [busy, setBusy] = useState<null | "png" | "pdf" | "csv">(null);
+  const close = () => menu.current?.removeAttribute("open");
+
+  async function run(kind: "png" | "pdf" | "csv", action: () => Promise<void>) {
+    close();
+    if (busy) return;
+    setBusy(kind);
+    onError("");
+    try {
+      await action();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Não foi possível exportar a dashboard.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const capture = () => {
+    const node = targetRef.current;
+    if (!node) {
+      onError("A dashboard ainda não terminou de carregar.");
+      return null;
+    }
+    return node;
+  };
+
+  return (
+    <details ref={menu} className="relative">
+      <summary
+        className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "cursor-pointer list-none [&::-webkit-details-marker]:hidden")}
+        title="Exportar dashboard"
+        aria-label="Exportar dashboard"
+      >
+        {busy ? <Loader2 className="animate-spin" /> : <Download />}
+        <span className="hidden sm:inline">Exportar</span>
+      </summary>
+      <div className="absolute right-0 z-30 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-xl">
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
+          disabled={Boolean(busy)}
+          onClick={() => {
+            const node = capture();
+            if (node) void run("png", () => exportDashboardPng(node, title));
+          }}
+        >
+          {busy === "png" ? <Loader2 className="size-4 animate-spin" /> : <FileImage className="size-4" />}
+          Imagem (PNG)
+        </button>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
+          disabled={Boolean(busy)}
+          onClick={() => {
+            const node = capture();
+            if (node) void run("pdf", () => exportDashboardPdf(node, title));
+          }}
+        >
+          {busy === "pdf" ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />}
+          Documento (PDF)
+        </button>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
+          disabled={Boolean(busy)}
+          onClick={() => void run("csv", () => exportDashboardCsv(title, queries, data))}
+        >
+          {busy === "csv" ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
+          Planilhas (CSV .zip)
+        </button>
+        <p className="px-2.5 pb-1 pt-1 text-[10px] leading-snug text-muted-foreground">Imagem e PDF exportam a aba ativa.</p>
+      </div>
+    </details>
   );
 }
 
