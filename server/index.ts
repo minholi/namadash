@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "./app";
-import { migrateDb } from "./db";
+import { closeDb, migrateDb } from "./db";
 import { healthState } from "./health";
 import { logger } from "./logger";
 import { bootstrapSources, closeAllSources } from "./sources";
@@ -44,9 +44,12 @@ function shutdown(signal: string) {
   logger.info({ signal }, "encerrando");
   healthState.draining = true;
   setTimeout(() => {
-    void closeAllSources();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 5_000).unref();
+    server.close(async () => {
+      await Promise.allSettled([closeAllSources(), closeDb()]);
+      process.exit(0);
+    });
+    // Rede de segurança se alguma conexão ficar presa; o fechamento normal do banco já aconteceu acima.
+    setTimeout(() => process.exit(0), 15_000).unref();
   }, DRAIN_MS);
 }
 

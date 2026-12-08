@@ -1,6 +1,7 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
+import { publishCatalogDemo } from "./catalog-demo";
 import { chatTurn } from "./chat";
 import { publishDemo } from "./demo";
 import {
@@ -1085,6 +1086,41 @@ api.openapi(
       return c.json({ error: e instanceof Error ? e.message : "Fonte indisponível." }, 400);
     }
     const result = await publishDemo(conv.id, user.id, source);
+    if (!result.ok) return c.json({ error: result.errors.join("; ") }, 400);
+    return c.json({ ok: true, dashboardId: result.dashboardId, title: result.title, messageId: result.messageId }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/conversations/{id}/catalogo",
+    tags: ["Conversas"],
+    summary: "Cria a dashboard de catálogo de componentes",
+    request: { params: IdParam },
+    responses: {
+      200: {
+        description: "Catálogo criado.",
+        content: {
+          "application/json": {
+            schema: z.object({ ok: z.boolean(), dashboardId: z.string(), title: z.string(), messageId: z.string() }),
+          },
+        },
+      },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const conv = await ownedConversation(c, user.id);
+    if (!conv) return c.json({ error: "Não encontrado." }, 404);
+    let source: DataSource;
+    try {
+      source = await getSource(conv.sourceId);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Fonte indisponível." }, 400);
+    }
+    const result = await publishCatalogDemo(conv.id, user.id, source);
     if (!result.ok) return c.json({ error: result.errors.join("; ") }, 400);
     return c.json({ ok: true, dashboardId: result.dashboardId, title: result.title, messageId: result.messageId }, 200);
   },

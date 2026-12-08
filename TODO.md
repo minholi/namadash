@@ -171,6 +171,7 @@ Objetivo: permitir que a equipe explique o significado dos dados em Markdown, po
 - [x] Injeção automática até 12.000 caracteres no prompt, rotulada como referência (não instrução)
 - [x] Acima do teto: catálogo + ferramenta `read_data_dictionary` escopada à fonte
 - [x] Testes de CRUD, isolamento por fonte, limites de injeção e prompt injection
+- [x] Dashboard de catálogo visual com todos os componentes, acessível pela tela inicial
 
 **Concluído.** Documento pequeno entra inteiro no prompt e a IA respondeu usando as regras da equipe sem consultar o Metabase; documento grande entra como catálogo e é lido por `read_data_dictionary`. O preview usa `react-markdown` + `remark-gfm`, sem HTML cru.
 

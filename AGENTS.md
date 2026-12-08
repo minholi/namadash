@@ -75,6 +75,7 @@ namadash/
 │   ├── dashboards.ts       # publicação, snapshots, parâmetros
 │   ├── catalogo.ts         # validação dos componentes A2UI
 │   ├── dictionaries.ts     # dicionários Markdown e contexto para a IA
+│   ├── catalog-demo.ts     # dashboard de catálogo com todos os componentes
 │   └── sources/            # contrato DataSource, perfis e registro
 │       ├── config.ts       # linha do banco -> adapter; seed do .env
 │       ├── registry.ts     # cache de adapters, fonte padrão e backfill
@@ -184,6 +185,7 @@ DEV_USER_NAME=Você
 
 Regras:
 
+- `npm run dev` sobe a API sem watch; use `npm run dev:watch` para auto-reload do servidor. O PGlite é fechado no shutdown (`closeDb`); evitar reinícios forçados durante consultas.
 - `.env.example` lista as variáveis sem valores reais.
 - `.env` nunca é commitado.
 - A tela `/fontes` aceita token Bearer e headers, sempre criptografados no banco; a API nunca devolve o segredo, só `hasSecret`.
@@ -202,6 +204,8 @@ Regras:
 Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem atualizar o cliente e os testes.
 
 **Modo demonstração:** sem `OPENAI_API_KEY`, o chat publica um exemplo adequado à fonte (`simulated` ou Banco Mundial/Data360). O botão "Criar dashboard de exemplo" usa o mesmo caminho (`publishDemo`) e funciona mesmo com a chave configurada. Novas fontes podem ganhar um exemplo em `server/demo.ts`.
+
+**Catálogo visual:** `POST /api/conversations/:id/catalogo` publica `server/catalog-demo.ts` em uma conversa da fonte simulada. Ele usa todos os componentes do catálogo A2UI, em abas, para conferir o desenho de cada gráfico. A tela inicial e o estado vazio da dashboard têm o botão correspondente.
 
 ## Rotas planejadas
 
@@ -242,6 +246,7 @@ PATCH  /api/conversations/:id
 DELETE /api/conversations/:id
 DELETE /api/conversations/:id/messages/:mid
 POST   /api/conversations/:id/messages      # SSE
+POST   /api/conversations/:id/catalogo      # dashboard de catálogo (fonte simulada)
 
 GET    /api/dashboards/:id
 PATCH  /api/dashboards/:id

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
+import { BarChart3, Database, LayoutGrid, Loader2, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { ChatPane } from "@/components/ChatPane";
@@ -46,6 +46,7 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [sourceId, setSourceId] = useState(() => localStorage.getItem("namadash:fonte") ?? "");
   const [creatingDemo, setCreatingDemo] = useState(false);
+  const [creatingCatalog, setCreatingCatalog] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const wasBusy = useRef(false);
   const [confirm, confirmDialog] = useConfirm();
@@ -218,6 +219,36 @@ export default function App() {
       setNotice((e as Error).message);
     } finally {
       setCreatingDemo(false);
+    }
+  }
+
+  async function createCatalog() {
+    setCreatingCatalog(true);
+    try {
+      let id = conv?.id;
+      if (!id) {
+        const simulatedSource = sources.find((s) => s.kind === "simulated");
+        if (!simulatedSource) throw new Error("A fonte de dados simulados não está disponível.");
+        const created = await api<{ id: string }>("/api/conversations", {
+          method: "POST",
+          body: JSON.stringify({ sourceId: simulatedSource.id }),
+        });
+        id = created.id;
+      }
+      const r = await api<{ dashboardId: string }>(`/api/conversations/${id}/catalogo`, { method: "POST" });
+      await refreshList();
+      if (conv) {
+        setDashboardId(r.dashboardId);
+        setReloadKey((k) => k + 1);
+        setTab("dashboard");
+        await loadConversation(conv.id, true);
+      } else {
+        navigate(`/c/${id}`);
+      }
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setCreatingCatalog(false);
     }
   }
 
@@ -452,6 +483,10 @@ export default function App() {
                   Configurar uma fonte
                 </Link>
               )}
+              <Button variant="outline" onClick={createCatalog} disabled={creatingCatalog} className="mx-auto">
+                {creatingCatalog ? <Loader2 className="animate-spin" /> : <LayoutGrid />}
+                Ver catálogo de componentes
+              </Button>
             </div>
           ) : !conv ? (
             <p className="p-6 text-sm text-muted-foreground">{notice ?? "Carregando conversa…"}</p>
@@ -515,12 +550,20 @@ export default function App() {
                     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                       <BarChart3 className="size-8 text-muted-foreground/50" />
                       <p className="text-sm text-muted-foreground">A dashboard aparece aqui quando a IA montar uma.</p>
-                      {sources.find((s) => s.id === conv.source.id)?.profile !== "metabase" && (
-                        <Button variant="outline" size="sm" onClick={createDemo} disabled={creatingDemo}>
-                          {creatingDemo ? <Loader2 className="animate-spin" /> : <BarChart3 />}
-                          Criar dashboard de exemplo
-                        </Button>
-                      )}
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {sources.find((s) => s.id === conv.source.id)?.profile !== "metabase" && (
+                          <Button variant="outline" size="sm" onClick={createDemo} disabled={creatingDemo || creatingCatalog}>
+                            {creatingDemo ? <Loader2 className="animate-spin" /> : <BarChart3 />}
+                            Criar dashboard de exemplo
+                          </Button>
+                        )}
+                        {conv.source.kind === "simulated" && (
+                          <Button size="sm" onClick={createCatalog} disabled={creatingDemo || creatingCatalog}>
+                            {creatingCatalog ? <Loader2 className="animate-spin" /> : <LayoutGrid />}
+                            Ver catálogo de componentes
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </section>

@@ -20,7 +20,8 @@ A tela abre em `http://localhost:5173`. A API usa a porta `8787` e o Vite encami
 
 | Comando | O que faz |
 |---|---|
-| `npm run dev` | API e tela juntos |
+| `npm run dev` | API e tela juntos (sem auto-reload do servidor) |
+| `npm run dev:watch` | Igual, mas reinicia a API quando um arquivo do servidor muda |
 | `npm run build` | Build de produção do front |
 | `npm start` | Sobe o servidor (requer `dist/`) |
 | `npm run typecheck` | Verificação de tipos |
@@ -81,6 +82,12 @@ Se a conexão falhar, a tela mostra o motivo devolvido pelo provedor. **Desconec
 **Validado contra a instância da equipe:** o consentimento OAuth foi concluído e uma dashboard real do CRM da UNIPAR foi publicada e atualizada pelo app (inscrições e matrículas da semana), sem expor SQL ou token ao navegador.
 
 Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.
+
+## Catálogo de componentes
+
+Na tela inicial, o botão **Ver catálogo de componentes** cria uma conversa nos dados simulados com uma dashboard de exemplo que usa **todos** os tipos disponíveis: `Stat`, `Progress`, `BarChart`, `LineChart`, `AreaChart`, `ComposedChart`, `PieChart`, `ScatterChart`, `RadarChart`, `FunnelChart`, `Treemap`, `Heatmap`, `WaterfallChart`, `SankeyChart`, `BoxPlot`, `DataTable`, além de `Column`, `Row`, `Card`, `Text`, `Divider`, `Button` e `Tabs`.
+
+O catálogo é organizado em abas (Resumo, Tendências, Distribuições, Fluxos e Tabela) e serve para conferir o desenho de cada elemento sem depender da IA. Também aparece no lugar da dashboard vazia, dentro de uma conversa na fonte simulada.
 
 ## Dicionários de dados
 
