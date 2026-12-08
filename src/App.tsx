@@ -338,6 +338,41 @@ export default function App() {
     );
   }
 
+  const themeLabel = preference === "system" ? "Tema do sistema" : preference === "light" ? "Tema claro" : "Tema escuro";
+  const sidebarFooter = (
+    <div className="space-y-1">
+      <div className="mb-2 flex items-center gap-2 rounded-lg bg-muted/50 p-2">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Users className="size-3.5" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-foreground">{user.name}</p>
+          <p className="truncate text-[10px] text-muted-foreground" title={user.email}>
+            {user.email}
+          </p>
+        </div>
+      </div>
+      {user.role === "admin" && (
+        <Link to="/usuarios" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
+          <Users />
+          Gerenciar usuários
+        </Link>
+      )}
+      <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setPasswordOpen(true)}>
+        <KeyRound />
+        Trocar senha
+      </Button>
+      <Button variant="ghost" size="sm" className="w-full justify-start" onClick={cycleTheme} title={themeLabel}>
+        {preference === "system" ? <Monitor /> : theme === "dark" ? <Moon /> : <Sun />}
+        {themeLabel}
+      </Button>
+      <Button variant="ghost" size="sm" className="w-full justify-start text-primary" onClick={logout}>
+        <LogOut />
+        Sair
+      </Button>
+    </div>
+  );
+
   const controls = conv && (
     <>
       <Button
@@ -419,44 +454,7 @@ export default function App() {
             {conv.title}
           </h2>
         )}
-        {conv && <div className="hidden shrink-0 items-center gap-2 lg:flex">{controls}</div>}
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          {user.role === "admin" && (
-            <Link to="/usuarios" className={buttonVariants({ variant: "ghost", size: "icon" })} title="Gerenciar usuários" aria-label="Gerenciar usuários">
-              <Users />
-            </Link>
-          )}
-          <Button variant="ghost" size="icon" onClick={() => setPasswordOpen(true)} title="Trocar senha" aria-label="Trocar senha">
-            <KeyRound />
-          </Button>
-          <span className="hidden max-w-40 truncate text-xs text-muted-foreground xl:inline" title={user.email}>
-            {user.name}
-          </span>
-          <Button variant="ghost" size="icon" onClick={logout} title="Sair" aria-label="Sair">
-            <LogOut />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={cycleTheme}
-            aria-label={
-              preference === "system"
-                ? "Tema do sistema; clique para usar o tema claro"
-                : preference === "light"
-                  ? "Tema claro; clique para usar o tema escuro"
-                  : "Tema escuro; clique para seguir o sistema"
-            }
-            title={
-              preference === "system"
-                ? "Seguindo o sistema — clique para tema claro"
-                : preference === "light"
-                  ? "Tema claro — clique para tema escuro"
-                  : "Tema escuro — clique para seguir o sistema"
-            }
-          >
-            {preference === "system" ? <Monitor /> : theme === "dark" ? <Moon /> : <Sun />}
-          </Button>
-        </div>
+        {conv && <div className="ml-auto hidden shrink-0 items-center gap-2 lg:flex">{controls}</div>}
       </header>
 
       {notice && (
@@ -489,7 +487,7 @@ export default function App() {
             !listOpen && "lg:hidden",
           )}
         >
-          <ConversationList items={items} activeId={activeId} onOpen={open} onNew={newConversation} />
+          <ConversationList items={items} activeId={activeId} onOpen={open} onNew={newConversation} footer={sidebarFooter} />
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
