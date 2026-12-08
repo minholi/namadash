@@ -123,6 +123,7 @@ export function ChatPane({ messages, dashboards, activeDashboardId, busy, status
                       <button
                         key={d.id}
                         onClick={() => onOpenDashboard(d.id)}
+                        title={d.title}
                         className={cn(
                           "mt-2.5 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors hover:bg-muted",
                           d.id === activeDashboardId ? "border-secondary/60 bg-secondary/10 text-secondary" : "border-border text-foreground",
