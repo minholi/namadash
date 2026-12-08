@@ -12,6 +12,9 @@ import { SourcesPage } from "./components/SourcesPage";
 import { UsersPage } from "./components/UsersPage";
 import { AuditPage } from "./components/AuditPage";
 import { InvitePage } from "./components/InvitePage";
+import { PublicDashboardPage } from "./components/PublicDashboardPage";
+import { SharedDashboardPage } from "./components/SharedDashboardPage";
+import { SharedWithMePage } from "./components/SharedWithMePage";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -30,6 +33,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/usuarios" element={<UsersPage />} />
           <Route path="/auditoria" element={<AuditPage />} />
           <Route path="/convite/:token" element={<InvitePage />} />
+          <Route path="/p/:token" element={<PublicDashboardPage />} />
+          <Route path="/d/:id" element={<SharedDashboardPage />} />
+          <Route path="/compartilhados" element={<SharedWithMePage />} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

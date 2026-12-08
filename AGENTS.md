@@ -234,11 +234,11 @@ Eventos SSE e o formato JSON são parte do contrato do front; mudanças exigem a
 
 **Narrativa da análise:** o prompt pede um plano curto antes das ferramentas, exploração de relações (período, canal, região, produto, meta), datas legíveis, 2–4 `Insight` na dashboard e 2–3 `Button` de aprofundamento. Depois de publicar, o chat deve trazer 3–5 achados e limitações, não apenas um resumo.
 
+**Compartilhamento de dashboards:** `dashboard_shares` dá leitura direta sem abrir a conversa; `dashboard_public_links` guarda hash + token cifrado, expiração e revogação. O link público usa `publicDashboard()`: se `refreshMinutes` for null, devolve o último snapshot salvo; se tiver intervalo, usa cache em memória e roda as consultas no máximo uma vez por intervalo. O payload público remove botões/actions e nunca inclui SQL, fonte, conversa ou segredos. Páginas: `/p/<token>` (sem login) e `/d/<id>` (login + share).
+
 **Convites e auditoria:** `POST /api/invites` (admin) gera um token de uso único; `GET/POST /api/invites/{token}` são públicos. `acceptInvite` marca o convite antes de criar a conta para impedir uso duplo. `audit_log` é gravado pelo middleware em mutações autenticadas e explicitamente em login/aceite de convite; o admin lê em `GET /api/audit` e na tela `/auditoria`. Não logue senhas, tokens ou conteúdo de mensagens.
 
-**Acessibilidade:** o app tem skip link, foco visível, diálogos nativos com retorno de foco, menu de exportação com `Esc`/clique fora e contraste validado em claro/escuro. As abas do A2UI rolam no eixo X em containers estreitos (`.dashboard-canvas .a2ui-tab-bar`). O layout deve continuar sem overflow de 320px a 1440px; auditorias com `axe-core` (WCAG 2.1 A/AA) devem passar nas telas principais e no catálogo.
-
-**Exportação:** `src/lib/exportDashboard.ts` usa `html-to-image` para PNG/PDF, `jspdf` para o PDF e `fflate` para o ZIP de CSVs. Os imports são dinâmicos para não pesar o bundle da dashboard. Imagem/PDF capturam a aba ativa; CSV percorre `snapshot.data` de todas as consultas.
+**Acessibilidade:** o app tem skip link, foco visível, diálogos nativos com retorno de foco, diálogos de compartilhamento com `Esc`/retorno de foco e contraste validado em claro/escuro. As abas do A2UI rolam no eixo X em containers estreitos (`.dashboard-canvas .a2ui-tab-bar`). O layout deve continuar sem overflow de 320px a 1440px; auditorias com `axe-core` (WCAG 2.1 A/AA) devem passar nas telas principais e no catálogo.
 
 **Animação:** os gráficos usam `chartAnimation()` de `src/a2ui/shared.tsx`: 500ms, `isAnimationActive="auto"` (o Recharts respeita `prefers-reduced-motion`) e desligamento automático em séries grandes. `useChartRows()` memoiza a conversão numérica para o Recharts não reanimar em re-renders de chat, tema ou resize. Cards usam um fade de opacidade de 320ms, só em `prefers-reduced-motion: no-preference`.
 

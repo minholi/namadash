@@ -11,6 +11,7 @@ import {
   refreshMinutesSchema,
   snapshotsOf,
 } from "./dashboards";
+import { listDashboardShares, listSharedDashboards, removeDashboardShare, shareDashboard } from "./sharing";
 import {
   authenticate,
   changeOwnPassword,
@@ -50,6 +51,7 @@ import {
 } from "./sources";
 import { disconnectOAuth } from "./sources/oauth";
 import { clientIp, listAudit, logAudit } from "./audit";
+import { createOrRotatePublicLink, getPublicLink, publicDashboard, revokePublicLink } from "./public-dashboards";
 import { acceptInvite, createInvite, inviteInfo } from "./invites";
 import { createRateLimit } from "./rate-limit";
 import { aiBudget, usageSummary } from "./usage";
@@ -434,11 +436,37 @@ const ShareSummarySchema = z
 const ShareInput = z.object({ email: z.string().trim().email().max(200), permission: SharePermissionSchema.default("view") }).openapi("ShareInput");
 const SharePatch = z.object({ permission: SharePermissionSchema }).openapi("SharePatch");
 
+const DashboardShareInput = z.object({ email: z.string().trim().email().max(200) }).openapi("DashboardShareInput");
+const PublicLinkInput = z
+  .object({ expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90), z.null()]).default(30) })
+  .openapi("PublicLinkInput");
+const PublicLinkSchema = z
+  .object({ url: z.string(), expiresAt: z.string().nullable(), createdAt: z.string() })
+  .openapi("PublicLink");
+const DashboardShareState = z
+  .object({ public: PublicLinkSchema.nullable(), users: z.array(ShareSummarySchema) })
+  .openapi("DashboardShareState");
+const PublicDashboardSchema = z
+  .object({
+    title: z.string(),
+    components: z.array(z.unknown()),
+    params: z.record(z.unknown()),
+    data: z.record(z.array(z.unknown())),
+    hasErrors: z.boolean(),
+    dataAt: z.string(),
+    refreshMinutes: z.number().nullable(),
+    ownerName: z.string(),
+    expiresAt: z.string().nullable(),
+    refreshFailed: z.boolean(),
+  })
+  .openapi("PublicDashboard");
+
 const LOGIN_LIMIT = 5;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const CHAT_RATE_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 12);
 const CHAT_RATE_WINDOW_MS = Number(process.env.CHAT_RATE_WINDOW_MS ?? 60_000);
+const publicDashboardLimiter = createRateLimit({ limit: 120, windowMs: 60_000 });
 const chatLimiter = createRateLimit({
   limit: Number.isFinite(CHAT_RATE_LIMIT) && CHAT_RATE_LIMIT > 0 ? CHAT_RATE_LIMIT : 12,
   windowMs: Number.isFinite(CHAT_RATE_WINDOW_MS) && CHAT_RATE_WINDOW_MS > 0 ? CHAT_RATE_WINDOW_MS : 60_000,
@@ -1986,6 +2014,58 @@ api.openapi(
 api.openapi(
   createRoute({
     method: "get",
+    path: "/dashboards/shared",
+    tags: ["Compartilhamento"],
+    summary: "Dashboards compartilhadas com a pessoa",
+    responses: {
+      200: {
+        description: "Dashboards com acesso de leitura.",
+        content: {
+          "application/json": {
+            schema: z.object({
+              items: z.array(z.object({ id: z.string(), title: z.string(), sourceName: z.string(), createdAt: z.string(), ownerName: z.string() })),
+            }),
+          },
+        },
+      },
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const items = await listSharedDashboards(user.id);
+    return c.json({ items: items.map((item) => ({ ...item, createdAt: iso(item.createdAt) })) }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/public/dashboards/{token}",
+    tags: ["Compartilhamento"],
+    summary: "Dashboard acessível por link público",
+    request: { params: z.object({ token: z.string().min(10).max(200).openapi({ param: { name: "token", in: "path" } }) }) },
+    responses: {
+      200: { description: "Dashboard pública.", content: { "application/json": { schema: PublicDashboardSchema } } },
+      429: { description: "Muitas leituras.", content: { "application/json": { schema: ErrorSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const { token } = c.req.valid("param");
+    const ip = clientIp(c.req.raw.headers) ?? "local";
+    const limit = publicDashboardLimiter.check(`${ip}:${token.slice(0, 16)}`);
+    if (!limit.ok) return c.json({ error: "Muitas leituras deste link. Aguarde um instante." }, 429);
+    const data = await publicDashboard(token);
+    if (!data) return c.json({ error: "Link inválido, expirado ou revogado." }, 404);
+    c.header("X-Robots-Tag", "noindex, nofollow");
+    c.header("Cache-Control", "no-store");
+    return c.json(data, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
     path: "/dashboards/{id}",
     tags: ["Dashboards"],
     summary: "Abre uma dashboard e a versão pedida (ou a mais recente)",
@@ -2035,6 +2115,128 @@ api.openapi(
       },
       200,
     );
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/dashboards/{id}/share",
+    tags: ["Compartilhamento"],
+    summary: "Estado do compartilhamento da dashboard (dono)",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Link público e pessoas com acesso.", content: { "application/json": { schema: DashboardShareState } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const dash = await dashboardForUser(c.req.valid("param").id, user.id);
+    if (!dash) return c.json({ error: "Não encontrado." }, 404);
+    if (dash.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    const [publicLink, users] = await Promise.all([getPublicLink(dash.id), listDashboardShares(dash.id)]);
+    return c.json(
+      {
+        public: publicLink ? { url: publicLink.url, expiresAt: publicLink.expiresAt ? iso(publicLink.expiresAt) : null, createdAt: iso(publicLink.createdAt) } : null,
+        users: users.map((share) => ({ ...share, createdAt: iso(share.createdAt) })),
+      },
+      200,
+    );
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/dashboards/{id}/share/public",
+    tags: ["Compartilhamento"],
+    summary: "Cria ou rotaciona o link público (dono)",
+    request: { params: IdParam, body: { content: { "application/json": { schema: PublicLinkInput } } } },
+    responses: {
+      200: { description: "Link público criado.", content: { "application/json": { schema: PublicLinkSchema } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const dash = await dashboardForUser(c.req.valid("param").id, user.id);
+    if (!dash) return c.json({ error: "Não encontrado." }, 404);
+    if (dash.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    const link = await createOrRotatePublicLink(dash.id, user.id, c.req.valid("json").expiresInDays);
+    return c.json({ url: link.url, expiresAt: link.expiresAt ? iso(link.expiresAt) : null, createdAt: iso(link.createdAt) }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "delete",
+    path: "/dashboards/{id}/share/public",
+    tags: ["Compartilhamento"],
+    summary: "Revoga o link público (dono)",
+    request: { params: IdParam },
+    responses: {
+      200: { description: "Link revogado.", content: { "application/json": { schema: z.object({ ok: z.boolean(), revoked: z.boolean() }) } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const dash = await dashboardForUser(c.req.valid("param").id, user.id);
+    if (!dash) return c.json({ error: "Não encontrado." }, 404);
+    if (dash.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    return c.json({ ok: true, revoked: await revokePublicLink(dash.id) }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/dashboards/{id}/share/users",
+    tags: ["Compartilhamento"],
+    summary: "Compartilha a dashboard com uma conta (dono)",
+    request: { params: IdParam, body: { content: { "application/json": { schema: DashboardShareInput } } } },
+    responses: {
+      200: { description: "Pessoas com acesso.", content: { "application/json": { schema: z.array(ShareSummarySchema) } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const dash = await dashboardForUser(c.req.valid("param").id, user.id);
+    if (!dash) return c.json({ error: "Não encontrado." }, 404);
+    if (dash.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    try {
+      await shareDashboard(dash.id, c.req.valid("json").email, user.id);
+      const users = await listDashboardShares(dash.id);
+      return c.json(users.map((share) => ({ ...share, createdAt: iso(share.createdAt) })), 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível compartilhar." }, 400);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "delete",
+    path: "/dashboards/{id}/share/users/{userId}",
+    tags: ["Compartilhamento"],
+    summary: "Remove o acesso de uma pessoa à dashboard (dono)",
+    request: { params: ShareParam },
+    responses: {
+      200: { description: "Pessoas com acesso.", content: { "application/json": { schema: z.array(ShareSummarySchema) } } },
+      ...forbidden, ...paramsError,
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const { id, userId } = c.req.valid("param");
+    const dash = await dashboardForUser(id, user.id);
+    if (!dash) return c.json({ error: "Não encontrado." }, 404);
+    if (dash.access !== "owner") return c.json({ error: "Só o dono pode gerenciar o compartilhamento." }, 403);
+    await removeDashboardShare(dash.id, userId);
+    const users = await listDashboardShares(dash.id);
+    return c.json(users.map((share) => ({ ...share, createdAt: iso(share.createdAt) })), 200);
   },
 );
 

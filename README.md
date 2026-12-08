@@ -184,16 +184,6 @@ Nas dashboards, o padrão é: título com a conclusão, subtítulo com período/
 
 Cada resposta tem um orçamento de etapas de ferramentas (`CHAT_MAX_STEPS`, padrão **40**). Perto do fim, a IA recebe um aviso para parar de explorar, publicar o que já confirmou e fechar a resposta. Se o limite for atingido, a conversa explica o que aconteceu e como continuar — em vez de terminar no meio de uma frase.
 
-## Exportação
-
-No cabeçalho da dashboard, **Exportar** oferece:
-
-- **Imagem (PNG):** captura a aba ativa inteira, inclusive o que está fora da viewport.
-- **Documento (PDF):** gera um PDF A4 paisagem, dividindo dashboards longas em páginas.
-- **Planilhas (CSV .zip):** um CSV por consulta, com os dados da versão que está na tela.
-
-A exportação usa o tema atual (claro ou escuro) e não depende do servidor. Em dashboards com abas, imagem e PDF exportam a aba ativa; o CSV inclui todas as consultas.
-
 ## Controle, custos e limites
 
 - **Parar geração:** enquanto a IA trabalha, o botão de enviar vira um botão de parar. A resposta parcial fica salva com um aviso e pode ser continuada.
@@ -202,6 +192,15 @@ A exportação usa o tema atual (claro ou escuro) e não depende do servidor. Em
 - **Teto diário:** `AI_DAILY_TOKEN_LIMIT` bloqueia novas mensagens quando o total do dia é atingido.
 - **Frequência:** `CHAT_RATE_LIMIT` e `CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa.
 - **MCP:** chamadas têm timeout, conexão tem timeout e respostas grandes demais são recusadas com pedido de recorte menor.
+
+## Compartilhar dashboards
+
+No cabeçalho da dashboard, **Compartilhar** abre duas opções:
+
+- **Link público:** quem tiver o link abre `/p/<token>` sem login, em modo leitura. O link respeita a configuração da dashboard: se estiver congelada, mostra a última versão salva; se tiver atualização automática, o servidor atualiza os números no intervalo configurado (com cache para não repetir consultas). A expiração é escolhida no diálogo (7, 30, 90 dias ou nunca), e o dono pode revogar ou gerar um novo link.
+- **Pessoas específicas:** o dono adiciona o e-mail de uma conta existente. A pessoa vê a dashboard em `/d/<id>` ou em **Compartilhados comigo**, somente leitura e sem acesso ao chat. O dono pode remover o acesso.
+
+Links públicos não mostram chat, SQL, fonte, segredos nem botões de aprofundamento. O acesso por pessoa não abre a conversa; é um acesso direto à dashboard.
 
 ## Convites e auditoria
 
@@ -213,7 +212,7 @@ Em **Auditoria** (admin), ficam registradas mutações da API, criação/aceite 
 
 - Link **Pular para o conteúdo** no início do app e foco visível nos controles.
 - Diálogos nativos (`<dialog>`) com foco preso, `Esc` e retorno de foco.
-- Menu de exportação fecha com `Esc` e clique fora.
+- Diálogos de compartilhamento usam `<dialog>` nativo, com `Esc` e retorno de foco.
 - Contraste revisado nos temas claro e escuro; o catálogo inteiro passa por `axe-core` (WCAG 2.1 A/AA).
 - Abas da dashboard rolam horizontalmente em telas estreitas, sem alargar a página.
 - Layout verificado de **320px a 1440px** em início, conversa/dashboard, fontes, dicionários e usuários, sem overflow horizontal.

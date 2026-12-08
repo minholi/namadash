@@ -385,6 +385,10 @@ export default function App() {
           </p>
         </div>
       </div>
+      <Link to="/compartilhados" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>
+        <Share2 />
+        Compartilhados comigo
+      </Link>
       {user.role === "admin" && (
         <>
           <Link to="/usuarios" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start")} onClick={() => setMenu(false)}>

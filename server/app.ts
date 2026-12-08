@@ -46,6 +46,7 @@ export function createApp() {
       path === "/api/auth/logout" ||
       /^\/api\/invites\/[^/]+$/.test(path) ||
       /^\/api\/invites\/[^/]+\/accept$/.test(path) ||
+      /^\/api\/public\/dashboards\/[^/]+$/.test(path) ||
       path === "/api/source/callback" ||
       /^\/api\/sources\/[^/]+\/oauth\/callback$/.test(path);
 

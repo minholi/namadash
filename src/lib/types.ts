@@ -19,6 +19,7 @@ export type ShareSummary = Schemas["ShareSummary"];
 export type UsageDay = Schemas["UsageDay"];
 export type UsageSummary = Schemas["UsageSummary"];
 export type AuditEntry = Schemas["AuditEntry"];
+export type PublicDashboard = Schemas["PublicDashboard"];
 
 export type ParamDef = {
   name: string;

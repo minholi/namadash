@@ -184,6 +184,45 @@ export const dashboardSnapshots = pgTable(
   ],
 );
 
+/** Acesso de leitura a uma dashboard específica, sem dar acesso ao chat da conversa. */
+export const dashboardShares = pgTable(
+  "dashboard_shares",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dashboardId: uuid("dashboard_id")
+      .notNull()
+      .references(() => dashboards.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull().default("view"),
+    createdBy: text("created_by").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("dashboard_shares_dashboard_user_unique").on(t.dashboardId, t.userId),
+    index("dashboard_shares_user_idx").on(t.userId),
+  ],
+);
+
+/** Link público de uma dashboard. Guarda o hash para busca e o token cifrado para o dono copiar de novo. */
+export const dashboardPublicLinks = pgTable(
+  "dashboard_public_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dashboardId: uuid("dashboard_id")
+      .notNull()
+      .references(() => dashboards.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    tokenEnc: text("token_enc").notNull(),
+    createdBy: text("created_by").notNull().default("local"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("dashboard_public_links_dashboard_unique").on(t.dashboardId), uniqueIndex("dashboard_public_links_token_unique").on(t.tokenHash)],
+);
+
 /** Dicionários Markdown de uma fonte; vários por fonte, um por assunto/database. */
 export const dataDictionaries = pgTable(
   "data_dictionaries",

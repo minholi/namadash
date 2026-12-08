@@ -210,6 +210,8 @@ Objetivo: permitir publicar o app sem deixar fontes, segredos e conversas aberto
 - [x] Troca da própria senha e reset pelo admin (sessões antigas encerradas)
 - [x] Rate limit de login (5 falhas em 15 minutos)
 - [x] Compartilhamento de conversas com níveis leitura/edição
+- [x] Compartilhar dashboard por link público (congelado ou automático)
+- [x] Compartilhar dashboard com pessoas específicas (somente leitura)
 - [x] Convite por link de uso único (admin copia e envia)
 - [ ] Envio do convite por e-mail
 - [ ] Tokens MCP por pessoa
@@ -243,7 +245,6 @@ Objetivo: permitir publicar o app sem deixar fontes, segredos e conversas aberto
 - Consulta cruzada entre fontes na mesma conversa.
 - Histórico de versões e busca full-text nos dicionários.
 - Catálogo de métricas e glossário por fonte.
-- [x] Exportação de dashboard (PDF/PNG/CSV).
 - Agendamento de atualização no servidor e envio por e-mail.
 - Comparação entre versões de uma dashboard.
 - Comentários e anotações nas dashboards.

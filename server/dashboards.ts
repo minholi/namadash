@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { checkComponents } from "./catalogo";
 import { assertReadOnly, getSource, paramRefsOf, placeholdersOf, type DataSource } from "./sources";
-import { accessTo, type Access } from "./sharing";
+import { accessTo, dashboardShareForUser, type Access } from "./sharing";
 import { db } from "./db";
 import { conversations, dashboardSnapshots, dashboards, REFRESH_MINUTES, SIMULATED_SOURCE_ID, type ParamDef, type QueryDef } from "./schema";
 
@@ -316,6 +316,6 @@ export type DashboardWithAccess = typeof dashboards.$inferSelect & { access: Acc
 export async function dashboardForUser(dashboardId: string, userId: string): Promise<DashboardWithAccess | null> {
   const [row] = await db.select().from(dashboards).where(eq(dashboards.id, dashboardId));
   if (!row) return null;
-  const access = await accessTo(userId, row.conversationId);
+  const access = (await accessTo(userId, row.conversationId)) ?? (await dashboardShareForUser(userId, row.id));
   return access ? { ...row, access } : null;
 }
