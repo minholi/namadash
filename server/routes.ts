@@ -11,7 +11,22 @@ import {
   refreshMinutesSchema,
   snapshotsOf,
 } from "./dashboards";
-import { authenticate, clearSessionCookie, countUsers, createSession, currentUser, destroySession, registerFirstUser, sessionToken, sessionUser, setSessionCookie } from "./auth";
+import {
+  authenticate,
+  changeOwnPassword,
+  clearSessionCookie,
+  countUsers,
+  createSession,
+  createUserByAdmin,
+  currentUser,
+  destroySession,
+  listUsers,
+  registerFirstUser,
+  resetUserPassword,
+  sessionToken,
+  sessionUser,
+  setSessionCookie,
+} from "./auth";
 import { db } from "./db";
 import { createDictionary, deleteDictionary, getDictionary, listDictionaries, updateDictionary, type DictionaryMeta } from "./dictionaries";
 import { healthState } from "./health";
@@ -74,6 +89,30 @@ const RegisterInput = z
 const LoginInput = z
   .object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) })
   .openapi("LoginInput");
+
+const UserSummarySchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    email: z.string(),
+    role: z.enum(["admin", "member"]),
+    createdAt: z.string(),
+  })
+  .openapi("UserSummary");
+
+const NewUserInput = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    email: z.string().trim().email().max(200),
+    password: z.string().min(8).max(200),
+    role: z.enum(["admin", "member"]).default("member"),
+  })
+  .openapi("NewUserInput");
+
+const PasswordInput = z.object({ password: z.string().min(8).max(200) }).openapi("PasswordInput");
+const ChangePasswordInput = z
+  .object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(8).max(200) })
+  .openapi("ChangePasswordInput");
 
 const ConfigSchema = z
   .object({
@@ -304,6 +343,19 @@ const DictionaryPatch = z
     active: z.boolean().optional(),
   })
   .openapi("DictionaryPatch");
+
+const LOGIN_LIMIT = 5;
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function loginKey(c: { req: { header: (name: string) => string | undefined } }, email: string) {
+  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || c.req.header("x-real-ip") || "local";
+  return `${ip}:${email.trim().toLowerCase()}`;
+}
+
+export function resetLoginAttemptsForTest() {
+  loginAttempts.clear();
+}
 
 const paramsError = {
   400: { description: "Pedido inválido.", content: { "application/json": { schema: ErrorSchema } } },
@@ -545,16 +597,30 @@ api.openapi(
     responses: {
       200: { description: "Login concluído.", content: { "application/json": { schema: z.object({ user: AuthUserSchema }) } } },
       401: { description: "Credenciais inválidas.", content: { "application/json": { schema: ErrorSchema } } },
+      429: { description: "Muitas tentativas.", content: { "application/json": { schema: ErrorSchema } } },
     },
   }),
   async (c) => {
     const body = c.req.valid("json");
+    const key = loginKey(c, body.email);
+    const now = Date.now();
+    const attempt = loginAttempts.get(key);
+    if (attempt && attempt.resetAt > now && attempt.count >= LOGIN_LIMIT) {
+      const minutes = Math.ceil((attempt.resetAt - now) / 60_000);
+      return c.json({ error: `Muitas tentativas. Tente de novo em ${minutes} minuto(s).` }, 429);
+    }
     try {
       const user = await authenticate(body.email, body.password);
+      loginAttempts.delete(key);
       const session = await createSession(user.id);
       setSessionCookie(c, session.token, session.expiresAt);
       return c.json({ user }, 200);
     } catch {
+      const current = loginAttempts.get(key);
+      loginAttempts.set(key, {
+        count: current && current.resetAt > now ? current.count + 1 : 1,
+        resetAt: current && current.resetAt > now ? current.resetAt : now + LOGIN_WINDOW_MS,
+      });
       return c.json({ error: "E-mail ou senha incorretos." }, 401);
     }
   },
@@ -572,6 +638,89 @@ api.openapi(
     await destroySession(sessionToken(c));
     clearSessionCookie(c);
     return c.json({ ok: true }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "get",
+    path: "/users",
+    tags: ["Usuários"],
+    summary: "Lista as contas (administrador)",
+    responses: { 200: { description: "Contas.", content: { "application/json": { schema: z.array(UserSummarySchema) } } } },
+  }),
+  async (c) => {
+    const rows = await listUsers();
+    return c.json(rows.map((u) => ({ ...u, createdAt: iso(u.createdAt) })), 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/users",
+    tags: ["Usuários"],
+    summary: "Cria uma conta (administrador)",
+    request: { body: { content: { "application/json": { schema: NewUserInput } } } },
+    responses: {
+      200: { description: "Conta criada.", content: { "application/json": { schema: UserSummarySchema } } },
+      409: { description: "E-mail já cadastrado.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    try {
+      const user = await createUserByAdmin(c.req.valid("json"));
+      const row = (await listUsers()).find((u) => u.id === user.id)!;
+      return c.json({ ...row, createdAt: iso(row.createdAt) }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível criar a conta." }, 409);
+    }
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/users/{id}/password",
+    tags: ["Usuários"],
+    summary: "Redefine a senha de uma conta (administrador)",
+    request: { params: IdParam, body: { content: { "application/json": { schema: PasswordInput } } } },
+    responses: {
+      200: { description: "Senha redefinida.", content: { "application/json": { schema: OkSchema } } },
+      ...paramsError,
+    },
+  }),
+  async (c) => {
+    const { id } = c.req.valid("param");
+    const ok = await resetUserPassword(id, c.req.valid("json").password);
+    if (!ok) return c.json({ error: "Não encontrado." }, 404);
+    return c.json({ ok: true }, 200);
+  },
+);
+
+api.openapi(
+  createRoute({
+    method: "post",
+    path: "/auth/password",
+    tags: ["Autenticação"],
+    summary: "Troca a senha da própria conta",
+    request: { body: { content: { "application/json": { schema: ChangePasswordInput } } } },
+    responses: {
+      200: { description: "Senha alterada.", content: { "application/json": { schema: OkSchema } } },
+      400: { description: "Senha atual incorreta.", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  }),
+  async (c) => {
+    const user = currentUser(c);
+    const body = c.req.valid("json");
+    try {
+      await changeOwnPassword(user.id, body.currentPassword, body.newPassword);
+      const session = await createSession(user.id);
+      setSessionCookie(c, session.token, session.expiresAt);
+      return c.json({ ok: true }, 200);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : "Não foi possível alterar a senha." }, 400);
+    }
   },
 );
 

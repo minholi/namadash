@@ -95,6 +95,18 @@ Se a conexão falhar, a tela mostra o motivo devolvido pelo provedor. **Desconec
 
 Para testar sem credenciais, use o MCP oficial do Banco Mundial (Data360) em `https://maimcpext.worldbank.org/ext/data360/mcp`. Ele é público, somente leitura e traz indicadores econômicos e sociais. As ferramentas que alimentam dashboards são `data360_get_data`, `data360_summarize_data`, `data360_rank_countries` e `data360_compare_countries`; as demais `data360_*` servem para descobrir indicadores, países e metadados.
 
+## Usuários e senhas
+
+Administradores têm acesso a **Usuários** no cabeçalho do app:
+
+- criar contas de **membro** ou **administrador** com uma senha temporária;
+- redefinir a senha de qualquer conta (as sessões antigas daquela pessoa são encerradas);
+- membros usam as fontes e o chat, mas não gerenciam fontes, segredos, dicionários ou usuários.
+
+Qualquer pessoa logada pode trocar a própria senha pelo ícone de chave no cabeçalho, informando a senha atual. O login bloqueia temporariamente após 5 tentativas erradas (15 minutos).
+
+Ainda não há envio de e-mail, convite automático, compartilhamento de conversas nem tokens MCP por pessoa. Entregue a senha temporária por um canal seguro.
+
 ## Backup e restauração
 
 O banco local é o PGlite em `.data/pglite`. Para evitar perder conversas e dashboards:

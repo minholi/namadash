@@ -151,9 +151,11 @@ type QueryDef = {
 - O primeiro `POST /api/auth/register` só funciona sem usuários; cria um `admin` e migra `ownerId`/`createdBy` de `local` para o novo id.
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` (público, devolve `user` e `hasUsers`).
 - Rotas públicas: health, config, docs/OpenAPI, auth e callbacks OAuth. As demais exigem sessão.
-- `admin` gerencia fontes e dicionários; `member` lê fontes, usa o chat e cria conversas.
+- `admin` gerencia fontes, dicionários e usuários; `member` lê fontes, usa o chat e cria conversas.
+- `GET/POST /api/users` e `POST /api/users/:id/password` são exclusivos de admin. `POST /api/auth/password` troca a própria senha e renova a sessão atual.
+- Login com 5 falhas em 15 minutos responde 429 (limite em memória por IP + e-mail).
 - Testes usam `AUTH_TEST_BYPASS=1` no Vitest para não repetir login em toda suíte; testes de auth desligam o bypass.
-- Ainda não há: convite/criação de usuários, compartilhamento, reset de senha, rate limit de login.
+- Criação de usuários é feita pelo admin com senha temporária; não há convite por e-mail. Reset de senha e rate limit de login já existem. Ainda faltam compartilhamento e tokens por pessoa.
 
 ## Dicionários de dados
 
@@ -229,6 +231,11 @@ GET    /api/auth/me
 POST   /api/auth/register
 POST   /api/auth/login
 POST   /api/auth/logout
+POST   /api/auth/password
+
+GET    /api/users
+POST   /api/users
+POST   /api/users/:id/password
 GET    /api/openapi.json
 GET    /api/docs
 

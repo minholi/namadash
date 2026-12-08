@@ -94,4 +94,57 @@ describe("primeiro acesso", () => {
     const r = await call("POST", "/api/auth/register", { name: "X", email: "x@example.com", password: "123" });
     expect(r.status).toBe(422);
   });
+
+  it("admin cria membro, que não acessa a gestão de usuários", async () => {
+    const adminLogin = await call("POST", "/api/auth/login", { email: user.email, password: user.password });
+    const adminCookie = cookieOf(adminLogin.headers);
+
+    const created = await call(
+      "POST",
+      "/api/users",
+      { name: "Bruno", email: "bruno@example.com", password: "senha-do-bruno", role: "member" },
+      { cookie: adminCookie },
+    );
+    expect(created.status).toBe(200);
+    expect(created.body).toMatchObject({ name: "Bruno", email: "bruno@example.com", role: "member" });
+
+    const memberLogin = await call("POST", "/api/auth/login", { email: "bruno@example.com", password: "senha-do-bruno" });
+    const memberCookie = cookieOf(memberLogin.headers);
+    expect(memberLogin.status).toBe(200);
+    expect((await call("GET", "/api/sources", undefined, { cookie: memberCookie })).status).toBe(200);
+    expect((await call("GET", "/api/users", undefined, { cookie: memberCookie })).status).toBe(403);
+  });
+
+  it("admin redefine a senha e invalida as sessões antigas", async () => {
+    const adminLogin = await call("POST", "/api/auth/login", { email: user.email, password: user.password });
+    const adminCookie = cookieOf(adminLogin.headers);
+    const list = await call("GET", "/api/users", undefined, { cookie: adminCookie });
+    const bruno = (list.body as { id: string; email: string }[]).find((u) => u.email === "bruno@example.com")!;
+    const oldLogin = await call("POST", "/api/auth/login", { email: "bruno@example.com", password: "senha-do-bruno" });
+    const oldCookie = cookieOf(oldLogin.headers);
+
+    const reset = await call("POST", `/api/users/${bruno.id}/password`, { password: "senha-nova-do-bruno" }, { cookie: adminCookie });
+    expect(reset.status).toBe(200);
+    expect((await call("GET", "/api/conversations", undefined, { cookie: oldCookie })).status).toBe(401);
+    expect((await call("POST", "/api/auth/login", { email: "bruno@example.com", password: "senha-nova-do-bruno" })).status).toBe(200);
+  });
+
+  it("troca a própria senha e recusa a senha atual errada", async () => {
+    const login = await call("POST", "/api/auth/login", { email: user.email, password: user.password });
+    const cookie = cookieOf(login.headers);
+    const wrong = await call("POST", "/api/auth/password", { currentPassword: "errada", newPassword: "outra-senha-123" }, { cookie });
+    expect(wrong.status).toBe(400);
+    const ok = await call("POST", "/api/auth/password", { currentPassword: user.password, newPassword: "outra-senha-123" }, { cookie });
+    expect(ok.status).toBe(200);
+    expect((await call("POST", "/api/auth/login", { email: user.email, password: "outra-senha-123" })).status).toBe(200);
+  });
+
+  it("bloqueia depois de tentativas de login erradas", async () => {
+    for (let i = 0; i < 5; i++) {
+      const r = await call("POST", "/api/auth/login", { email: "brute@example.com", password: "errada" });
+      expect(r.status).toBe(401);
+    }
+    const blocked = await call("POST", "/api/auth/login", { email: "brute@example.com", password: "errada" });
+    expect(blocked.status).toBe(429);
+  });
 });

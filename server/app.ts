@@ -39,7 +39,10 @@ export function createApp() {
       path === "/api/config" ||
       path === "/api/openapi.json" ||
       path === "/api/docs" ||
-      path.startsWith("/api/auth/") ||
+      path === "/api/auth/me" ||
+      path === "/api/auth/register" ||
+      path === "/api/auth/login" ||
+      path === "/api/auth/logout" ||
       path === "/api/source/callback" ||
       /^\/api\/sources\/[^/]+\/oauth\/callback$/.test(path);
 
@@ -54,7 +57,9 @@ export function createApp() {
       (method !== "GET" && /^\/api\/sources\/[^/]+\/(probe|connect|disconnect)$/.test(path)) ||
       (method !== "GET" && /^\/api\/sources\/[^/]+\/dictionaries/.test(path)) ||
       (method === "POST" && path === "/api/sources") ||
-      (method !== "GET" && /^\/api\/sources\/[^/]+$/.test(path));
+      (method !== "GET" && /^\/api\/sources\/[^/]+$/.test(path)) ||
+      path === "/api/users" ||
+      path.startsWith("/api/users/");
     if (adminOnly && user?.role !== "admin") {
       logger.info({ requestId, method, path, status: 403, durationMs: 0 }, "http");
       return c.json({ error: "Apenas administradores podem gerenciar fontes e dicionários." }, 403);

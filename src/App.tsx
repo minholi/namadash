@@ -1,12 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Database, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2 } from "lucide-react";
+import { BarChart3, Database, KeyRound, LayoutGrid, Loader2, LogOut, Maximize2, Menu, MessageSquare, Minimize2, Monitor, Moon, PanelLeft, Sun, Trash2, Users } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { SurfaceAction } from "@/a2ui/Surface";
 import { AuthPage } from "@/components/AuthPage";
 import { ChatPane } from "@/components/ChatPane";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { ConversationList } from "@/components/ConversationList";
+import { PasswordDialog } from "@/components/PasswordDialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
@@ -48,6 +49,7 @@ export default function App() {
   const [sourceId, setSourceId] = useState(() => localStorage.getItem("namadash:fonte") ?? "");
   const [creatingDemo, setCreatingDemo] = useState(false);
   const [creatingCatalog, setCreatingCatalog] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const wasBusy = useRef(false);
   const [confirm, confirmDialog] = useConfirm();
@@ -419,6 +421,14 @@ export default function App() {
         )}
         {conv && <div className="hidden shrink-0 items-center gap-2 lg:flex">{controls}</div>}
         <div className="ml-auto flex shrink-0 items-center gap-3">
+          {user.role === "admin" && (
+            <Link to="/usuarios" className={buttonVariants({ variant: "ghost", size: "icon" })} title="Gerenciar usuários" aria-label="Gerenciar usuários">
+              <Users />
+            </Link>
+          )}
+          <Button variant="ghost" size="icon" onClick={() => setPasswordOpen(true)} title="Trocar senha" aria-label="Trocar senha">
+            <KeyRound />
+          </Button>
           <span className="hidden max-w-40 truncate text-xs text-muted-foreground xl:inline" title={user.email}>
             {user.name}
           </span>
@@ -606,6 +616,7 @@ export default function App() {
         </main>
       </div>
       {confirmDialog}
+      {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} onSaved={(text) => setNotice(text)} />}
     </div>
   );
 }

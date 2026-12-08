@@ -10,6 +10,8 @@ export type AuthState = {
   hasUsers: boolean;
 };
 
+export type UserSummary = AuthUser & { createdAt: string };
+
 export type Me = AuthUser;
 
 export type AppConfig = {

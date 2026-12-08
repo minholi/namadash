@@ -86,6 +86,56 @@ export async function registerFirstUser(input: { name: string; email: string; pa
   });
 }
 
+export type UserSummary = AuthUser & { createdAt: Date };
+
+export async function listUsers(): Promise<UserSummary[]> {
+  const rows = await db.select().from(users).orderBy(users.name);
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role as UserRole,
+    createdAt: row.createdAt,
+  }));
+}
+
+export async function createUserByAdmin(input: {
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+}): Promise<AuthUser> {
+  const email = normalizeEmail(input.email);
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+  if (existing) throw new Error("Já existe uma conta com esse e-mail.");
+  const passwordHash = await hashPassword(input.password);
+  const [row] = await db
+    .insert(users)
+    .values({ email, name: input.name.trim(), passwordHash, role: input.role })
+    .returning();
+  return { id: row.id, name: row.name, email: row.email, role: row.role as UserRole };
+}
+
+async function deleteSessionsForUser(userId: string) {
+  await db.delete(sessions).where(eq(sessions.userId, userId));
+}
+
+export async function resetUserPassword(userId: string, password: string): Promise<boolean> {
+  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId));
+  if (!row) return false;
+  await db.update(users).set({ passwordHash: await hashPassword(password), updatedAt: new Date() }).where(eq(users.id, userId));
+  await deleteSessionsForUser(userId);
+  return true;
+}
+
+export async function changeOwnPassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+  const [row] = await db.select().from(users).where(eq(users.id, userId));
+  if (!row) throw new Error("Conta não encontrada.");
+  if (!(await verifyPassword(currentPassword, row.passwordHash))) throw new Error("A senha atual está incorreta.");
+  await db.update(users).set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() }).where(eq(users.id, userId));
+  await deleteSessionsForUser(userId);
+}
+
 export async function authenticate(email: string, password: string): Promise<AuthUser> {
   const [row] = await db.select().from(users).where(eq(users.email, normalizeEmail(email)));
   if (!row || !(await verifyPassword(password, row.passwordHash))) {

@@ -206,11 +206,13 @@ Objetivo: permitir publicar o app sem deixar fontes, segredos e conversas aberto
 - [x] Papéis: `admin` gerencia fontes/dicionários; `member` usa o chat e as fontes
 - [x] Tela de primeiro acesso e login; logout no cabeçalho
 - [x] Testes de cadastro, login, logout, posse dos dados e bloqueio de membro
-- [ ] Convite/criação de novos usuários
+- [x] Criação de usuários pelo admin, com senha temporária
+- [x] Troca da própria senha e reset pelo admin (sessões antigas encerradas)
+- [x] Rate limit de login (5 falhas em 15 minutos)
+- [ ] Convite por e-mail
 - [ ] Compartilhamento de conversas com níveis ler/editar
 - [ ] Tokens MCP por pessoa
 - [ ] Auditoria de acesso e ações
-- [ ] Reset de senha e rate limit de login
 
 **Aceite:** sem sessão, nenhuma rota de conversa/fonte responde; o primeiro admin acessa o acervo antigo; membros não alteram fontes.
 
