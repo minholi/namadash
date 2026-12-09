@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
@@ -15,7 +15,7 @@ import { InvitePage } from "./components/InvitePage";
 import { PublicDashboardPage } from "./components/PublicDashboardPage";
 import { SharedDashboardPage } from "./components/SharedDashboardPage";
 import { SharedWithMePage } from "./components/SharedWithMePage";
-import { clearAccountCache } from "./lib/queryCache";
+import { clearAccountCache, fetchAuthState } from "./lib/queryCache";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -31,9 +31,22 @@ window.addEventListener("namadash:unauthorized", () => {
   }));
 });
 
+// Em qualquer rota, a troca de conta (inclusive em outra aba) limpa os dados da conta anterior.
+function SessionWatcher() {
+  const client = useQueryClient();
+  useQuery({
+    queryKey: ["auth"],
+    queryFn: () => fetchAuthState(client),
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  return null;
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
+      <SessionWatcher />
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<App />} />

@@ -1,4 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+import type { AuthState } from "./types";
 
 // Chaves que não pertencem a uma conta: sobrevivem à troca de identidade.
 const ACCOUNT_FREE = new Set(["auth", "config"]);
@@ -24,4 +26,11 @@ export function reconcileAuthIdentity(queryClient: QueryClient, id: string | nul
 
 export function resetAuthIdentityForTest() {
   lastAuthUserId = undefined;
+}
+
+/** Consulta /api/auth/me e reconcilia a identidade antes de entregar o estado à tela. */
+export async function fetchAuthState(queryClient: QueryClient): Promise<AuthState> {
+  const state = await api<AuthState>("/api/auth/me");
+  reconcileAuthIdentity(queryClient, state.user?.id ?? null);
+  return state;
 }

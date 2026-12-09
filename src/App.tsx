@@ -13,7 +13,7 @@ import { ShareDialog } from "@/components/ShareDialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
-import { reconcileAuthIdentity } from "@/lib/queryCache";
+import { fetchAuthState } from "@/lib/queryCache";
 import { cycleTheme, useTheme, useThemePreference } from "@/lib/theme";
 import type { SourceSummary } from "@/lib/source";
 import type { AppConfig, AuthState, ChatMessage, Conversation, ConversationSummary } from "@/lib/types";
@@ -33,11 +33,7 @@ export default function App() {
     queryKey: ["auth"],
     // /api/auth/me responde 200 com user null quando a sessão acabou: a troca de identidade
     // também precisa limpar o cache, não só o 401 do wrapper api().
-    queryFn: async () => {
-      const state = await api<AuthState>("/api/auth/me");
-      reconcileAuthIdentity(queryClient, state.user?.id ?? null);
-      return state;
-    },
+    queryFn: () => fetchAuthState(queryClient),
     retry: false,
   });
   const configQuery = useQuery({ queryKey: ["config"], queryFn: () => api<AppConfig>("/api/config"), retry: false });
