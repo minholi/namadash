@@ -56,6 +56,8 @@ describe("assertReadOnly", () => {
     expect(() => assertReadOnly("select 1 as a$q$, lo_from_bytea(0, 'x'::bytea) as b$q$")).toThrow(/\$/);
     expect(() => assertReadOnly('select U&"lo\\005fcreat"(0)')).toThrow(/U&/);
     expect(() => assertReadOnly("select 'a\\', lo_from_bytea(0, 'x'::bytea)")).toThrow(/lo_from_bytea/);
+    expect(() => assertReadOnly("select 1 /* /* */ ' */ , lo_from_bytea(0, 'x'::bytea)")).toThrow(/lo_from_bytea/);
+    expect(() => assertReadOnly("select 1 -- x\r, set_config('statement_timeout','0',false)")).toThrow(/set_config/);
   });
 
   it("recusa consulta vazia", () => {

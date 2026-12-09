@@ -156,14 +156,26 @@ function stripSqlLiterals(sql: string): string {
     }
     if (ch === "-" && sql[i + 1] === "-") {
       i += 2;
-      while (i < sql.length && sql[i] !== "\n") i++;
+      // PostgreSQL encerra comentário de linha em LF ou CR.
+      while (i < sql.length && sql[i] !== "\n" && sql[i] !== "\r") i++;
       out += " ";
       continue;
     }
     if (ch === "/" && sql[i + 1] === "*") {
+      // PostgreSQL aceita comentários de bloco aninhados.
       i += 2;
-      while (i < sql.length && !(sql[i] === "*" && sql[i + 1] === "/")) i++;
-      i += 2;
+      let depth = 1;
+      while (i < sql.length && depth > 0) {
+        if (sql[i] === "/" && sql[i + 1] === "*") {
+          depth += 1;
+          i += 2;
+        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+          depth -= 1;
+          i += 2;
+        } else {
+          i += 1;
+        }
+      }
       out += " ";
       continue;
     }

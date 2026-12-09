@@ -101,7 +101,9 @@ function open(): Promise<PGlite> {
     const lite = new PGlite();
     await lite.exec(SEED);
     // A partir daqui a conexão só enxerga SELECT nas tabelas de demonstração.
-    await lite.exec("set role demo_reader; set default_transaction_read_only = on; set statement_timeout = '5000'");
+    await lite.exec(
+      "set session authorization demo_reader; set role demo_reader; set standard_conforming_strings = on; set default_transaction_read_only = on; set statement_timeout = '5000'",
+    );
     return lite;
   })();
   return ready;
@@ -123,7 +125,9 @@ async function run(sql: string, params: Record<string, unknown>, maxRows: number
   const { text, values } = bindParams(clean, params);
   const lite = await open();
   // Reaplica o papel e o modo somente leitura: o SQL do usuário não pode desligá-los.
-  await lite.exec("set role demo_reader; set default_transaction_read_only = on; set statement_timeout = '5000'");
+  await lite.exec(
+    "set session authorization demo_reader; set role demo_reader; set standard_conforming_strings = on; set default_transaction_read_only = on; set statement_timeout = '5000'",
+  );
   const result = await lite.query<Record<string, unknown>>(`select * from (${text}) as q limit ${maxRows + 1}`, values);
   const numeric = new Set(result.fields.filter((f) => NUMERIC_TYPES.has(f.dataTypeID)).map((f) => f.name));
   const rows = result.rows.slice(0, maxRows).map((row) =>
