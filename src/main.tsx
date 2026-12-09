@@ -32,22 +32,25 @@ window.addEventListener("namadash:unauthorized", () => {
 });
 
 // Em qualquer rota, a troca de conta (inclusive em outra aba) limpa os dados da conta anterior.
-function SessionWatcher() {
+function SessionWatcher({ children }: { children: React.ReactNode }) {
   const client = useQueryClient();
-  useQuery({
+  const auth = useQuery({
     queryKey: ["auth"],
     queryFn: () => fetchAuthState(client),
     retry: false,
     refetchOnWindowFocus: true,
   });
-  return null;
+  // Uma troca de conta remonta a árvore de rotas: nenhum estado local de página
+  // (diálogos, rascunhos, formulários com token) sobrevive à identidade anterior.
+  const identity = auth.data?.user?.id ?? "anon";
+  return <React.Fragment key={identity}>{children}</React.Fragment>;
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <SessionWatcher />
-      <BrowserRouter>
+      <SessionWatcher>
+        <BrowserRouter>
         <Routes>
           <Route path="/" element={<App />} />
           <Route path="/c/:id" element={<App />} />
@@ -59,8 +62,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/p/:token" element={<PublicDashboardPage />} />
           <Route path="/d/:id" element={<SharedDashboardPage />} />
           <Route path="/compartilhados" element={<SharedWithMePage />} />
-        </Routes>
-      </BrowserRouter>
+          </Routes>
+        </BrowserRouter>
+      </SessionWatcher>
     </QueryClientProvider>
   </React.StrictMode>,
 );

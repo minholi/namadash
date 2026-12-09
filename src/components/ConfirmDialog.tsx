@@ -1,4 +1,4 @@
-import { useCallback, useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useModalDialog } from "@/lib/useModalDialog";
@@ -23,19 +23,27 @@ type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
  */
 export function useConfirm() {
   const [pending, setPending] = useState<Pending | null>(null);
-  const confirm = useCallback((options: ConfirmOptions) => new Promise<boolean>((resolve) => setPending({ ...options, resolve })), []);
-  const close = (ok: boolean) => {
-    pending?.resolve(ok);
+  const pendingRef = useRef<Pending | null>(null);
+  const confirm = useCallback(
+    (options: ConfirmOptions) =>
+      new Promise<boolean>((resolve) => {
+        // Um segundo pedido não pode deixar o primeiro promise órfão.
+        pendingRef.current?.resolve(false);
+        const next = { ...options, resolve };
+        pendingRef.current = next;
+        setPending(next);
+      }),
+    [],
+  );
+  const close = useCallback((ok: boolean) => {
+    const current = pendingRef.current;
+    pendingRef.current = null;
+    current?.resolve(ok);
     setPending(null);
-  };
+  }, []);
   // Fecha uma confirmação pendente quando a identidade muda: o diálogo não pode
   // continuar mostrando títulos da conta anterior.
-  const reset = useCallback(() => {
-    setPending((current) => {
-      current?.resolve(false);
-      return null;
-    });
-  }, []);
+  const reset = useCallback(() => close(false), [close]);
   const dialog = pending ? <ConfirmDialog {...pending} onClose={close} /> : null;
   return [confirm, dialog, reset] as const;
 }

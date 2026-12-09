@@ -65,6 +65,7 @@ export default function App() {
   const canWrite = Boolean(conv && conv.access !== "view");
   const wasBusy = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const conversationAbortRef = useRef<AbortController | null>(null);
   const [confirm, confirmDialog, resetConfirm] = useConfirm();
   const theme = useTheme();
   const preference = useThemePreference();
@@ -84,6 +85,15 @@ export default function App() {
   useEffect(() => {
     if (sourceId) localStorage.setItem("namadash:fonte", sourceId);
   }, [sourceId]);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      conversationAbortRef.current?.abort();
+      resetConfirm();
+    },
+    [resetConfirm],
+  );
 
   useEffect(() => {
     const onUnauthorized = () => {
@@ -106,23 +116,31 @@ export default function App() {
   activeRef.current = activeId;
 
   const loadConversation = useCallback(async (id: string, keepDashboard = false) => {
+    conversationAbortRef.current?.abort();
+    const controller = new AbortController();
+    conversationAbortRef.current = controller;
     try {
-      const c = await api<Conversation>(`/api/conversations/${id}`);
-      if (activeRef.current !== id) return;
+      const c = await api<Conversation>(`/api/conversations/${id}`, { signal: controller.signal });
+      if (activeRef.current !== id || controller.signal.aborted) return;
       setConv(c);
       setMessages(c.messages);
       setDashboardId((cur) => (keepDashboard && cur ? cur : (c.dashboards[0]?.id ?? null)));
     } catch (e) {
+      if (controller.signal.aborted) return;
       if (activeRef.current === id) {
         setConv(null);
         setNotice((e as Error).message);
       }
+    } finally {
+      if (conversationAbortRef.current === controller) conversationAbortRef.current = null;
     }
   }, []);
 
   useEffect(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    conversationAbortRef.current?.abort();
+    conversationAbortRef.current = null;
     resetConfirm();
     setConv(null);
     setMessages([]);
