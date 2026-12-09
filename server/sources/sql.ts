@@ -100,8 +100,17 @@ function stripSqlLiterals(sql: string): string {
   for (let i = 0; i < sql.length; ) {
     const ch = sql[i];
     if (ch === "'") {
+      // standard_conforming_strings=on: só E'...' usa barra como escape.
+      const escapeString =
+        i > 0 &&
+        (sql[i - 1] === "E" || sql[i - 1] === "e") &&
+        (i < 2 || !/[A-Za-z0-9_$]/.test(sql[i - 2]));
       i++;
       while (i < sql.length) {
+        if (escapeString && sql[i] === "\\") {
+          i += 2;
+          continue;
+        }
         if (sql[i] === "'") {
           if (sql[i + 1] === "'") {
             i += 2;
@@ -110,21 +119,21 @@ function stripSqlLiterals(sql: string): string {
           i++;
           break;
         }
-        if (sql[i] === "\\") i += 2;
-        else i++;
+        i++;
       }
       out += "''";
       continue;
     }
     if (ch === "$") {
-      const tag = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
-      if (tag) {
-        const end = sql.indexOf(tag[0], i + tag[0].length);
-        if (end === -1) throw new Error("Texto entre cifrões não terminado.");
-        i = end + tag[0].length;
-        out += "''";
+      // Fora de aspas/identificadores, só aceita o marcador $1 gerado pelo bind.
+      // Dollar-quoted strings são recusadas: o scanner não consegue separá-las de
+      // um cifrão dentro de identificador não citado (a$q$).
+      if (/^\$[0-9]+/.test(sql.slice(i))) {
+        out += ch;
+        i++;
         continue;
       }
+      throw new Error("Uso de $ não permitido na consulta.");
     }
     if (ch === '"') {
       // Identificador entre aspas: mantém o conteúdo para palavras proibidas não escaparem.
