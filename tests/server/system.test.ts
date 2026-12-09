@@ -17,6 +17,17 @@ describe("rotas de sistema", () => {
     await expect(res.json()).resolves.toMatchObject({ ok: true });
   });
 
+  it("ecoa um request id válido e substitui um inválido", async () => {
+    const valid = await app.request("/api/health", { headers: { "x-request-id": "abc-123.DEF:4" } });
+    expect(valid.headers.get("x-request-id")).toBe("abc-123.DEF:4");
+    const long = "a".repeat(121);
+    const invalid = await app.request("/api/health", { headers: { "x-request-id": long } });
+    expect(invalid.headers.get("x-request-id")).not.toBe(long);
+    expect(invalid.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/);
+    const spaced = await app.request("/api/health", { headers: { "x-request-id": "bad id" } });
+    expect(spaced.headers.get("x-request-id")).not.toBe("bad id");
+  });
+
   it("responde 503 durante o encerramento", async () => {
     healthState.draining = true;
     const res = await app.request("/api/health");
