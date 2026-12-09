@@ -85,8 +85,13 @@ const MAX_PUBLIC_CACHE_ENTRY_BYTES =
   Number.isFinite(configuredEntryBytes) && configuredEntryBytes > 0 ? Math.floor(configuredEntryBytes) : 2 * 1024 * 1024;
 const MAX_PUBLIC_CACHE_BYTES =
   Number.isFinite(configuredTotalBytes) && configuredTotalBytes > 0 ? Math.floor(configuredTotalBytes) : 16 * 1024 * 1024;
+const MAX_PUBLIC_INFLIGHT = Math.max(1, Math.floor(MAX_PUBLIC_CACHE_BYTES / MAX_PUBLIC_CACHE_ENTRY_BYTES));
 const publicCache = new Map<string, { snapshot: CachedSnapshot; fetchedAt: number; size: number }>();
 let publicCacheBytes = 0;
+let inflightBytes = 0;
+// Dashboards cujo refresh produziu uma entrada acima do limite: não repetir a consulta
+// a cada leitura; a última versão é servida até a janela expirar.
+const oversizeUntil = new Map<string, number>();
 const inflight = new Map<string, { epoch: number; promise: Promise<CachedSnapshot> }>();
 // Invalidação é rara: uma época global basta para impedir que um refresh em voo
 // repovoe o cache depois de um delete/revogação/rotação, sem mapa por dashboard.
@@ -130,6 +135,7 @@ export function clearPublicCache(dashboardId: string) {
   publicCache.delete(dashboardId);
   cacheEpoch += 1;
   inflight.delete(dashboardId);
+  oversizeUntil.delete(dashboardId);
 }
 
 export function publicCacheSize() {
@@ -171,15 +177,29 @@ function stripActions(components: unknown[]): unknown[] {
   return list;
 }
 
-async function refreshedSnapshot(dashboardId: string, userId: string, params: Record<string, unknown>, minutes: number): Promise<CachedSnapshot> {
+async function refreshedSnapshot(
+  dashboardId: string,
+  userId: string,
+  params: Record<string, unknown>,
+  minutes: number,
+  latestBytes: number,
+): Promise<CachedSnapshot> {
   const cached = publicCache.get(dashboardId);
   if (cached && Date.now() - cached.fetchedAt < Math.max(1000, minutes * 60_000 - 1000)) return cached.snapshot;
   const running = inflight.get(dashboardId);
   if (running) return running.promise;
-  if (inflight.size >= MAX_PUBLIC_CACHE) {
-    throw new Error("Muitas atualizações públicas ao mesmo tempo. Tente de novo em instantes.");
+  if ((oversizeUntil.get(dashboardId) ?? 0) > Date.now()) {
+    throw new Error("A última versão é grande demais para atualização automática; servindo a versão salva.");
+  }
+  // Não inicia uma atualização que já nasce acima do limite de uma entrada.
+  if (latestBytes > MAX_PUBLIC_CACHE_ENTRY_BYTES) {
+    throw new Error("A versão salva é grande demais para atualização automática; servindo a versão salva.");
+  }
+  if (inflight.size >= MAX_PUBLIC_INFLIGHT || inflightBytes + latestBytes > MAX_PUBLIC_CACHE_BYTES) {
+    throw new Error("Muitas atualizações públicas grandes ao mesmo tempo. Tente de novo em instantes.");
   }
   const epoch = cacheEpoch;
+  inflightBytes += latestBytes;
   let promise!: Promise<CachedSnapshot>;
   promise = refreshDashboard(dashboardId, userId, params, false)
     .then((snapshot) => {
@@ -189,11 +209,20 @@ async function refreshedSnapshot(dashboardId: string, userId: string, params: Re
         errors: snapshot.errors,
         createdAt: snapshot.createdAt,
       };
+      const size = cacheBytes({ snapshot: value });
+      if (size > MAX_PUBLIC_CACHE_ENTRY_BYTES) {
+        oversizeUntil.set(dashboardId, Date.now() + Math.max(60_000, minutes * 60_000));
+        if (oversizeUntil.size > 1000) {
+          const oldest = oversizeUntil.keys().next().value;
+          if (oldest !== undefined) oversizeUntil.delete(oldest);
+        }
+      }
       // Só cacheia se nada invalidou o cache enquanto a consulta rodava.
       if (cacheEpoch === epoch) cachePut(dashboardId, { snapshot: value, fetchedAt: Date.now() });
       return value;
     })
     .finally(() => {
+      inflightBytes = Math.max(0, inflightBytes - latestBytes);
       if (inflight.get(dashboardId)?.promise === promise) inflight.delete(dashboardId);
     });
   inflight.set(dashboardId, { epoch, promise });
@@ -227,7 +256,11 @@ export async function publicDashboard(token: string) {
   let refreshFailed = false;
   if (dash.refreshMinutes !== null) {
     try {
-      snapshot = await refreshedSnapshot(dash.id, dash.createdBy, latest.params, dash.refreshMinutes);
+      const latestBytes = Buffer.byteLength(
+        JSON.stringify({ data: latest.data, params: latest.params, errors: latest.errors }),
+        "utf8",
+      );
+      snapshot = await refreshedSnapshot(dash.id, dash.createdBy, latest.params, dash.refreshMinutes, latestBytes);
     } catch (e) {
       refreshFailed = true;
       logger.warn({ dashboardId: dash.id, message: e instanceof Error ? e.message : String(e) }, "falha ao atualizar dashboard público");

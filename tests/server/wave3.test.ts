@@ -58,9 +58,11 @@ describe("limites de dashboards e versões", () => {
     const publicView = await call("GET", `/api/public/dashboards/${token}`);
     expect(publicView.status).toBe(200);
     expect(publicCacheSize()).toBeGreaterThan(0);
+    expect(publicCacheBytesSize()).toBeGreaterThan(0);
     const deleted = await call("DELETE", `/api/dashboards/${published.dashboardId}`);
     expect(deleted.status).toBe(200);
     expect(publicCacheSize()).toBe(0);
+    expect(publicCacheBytesSize()).toBe(0);
   });
 
   it("invalida o cache público ao apagar a mensagem que publicou a dashboard", async () => {
