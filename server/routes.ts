@@ -2529,6 +2529,7 @@ api.openapi(
     if (!all.some((s) => s.id === sid)) return c.json({ error: "Não encontrado." }, 404);
     if (all.length <= 1) return c.json({ error: "Não dá para excluir a única versão da dashboard." }, 409);
     await db.delete(dashboardSnapshots).where(and(eq(dashboardSnapshots.id, sid), eq(dashboardSnapshots.dashboardId, dash.id)));
+    clearPublicCache(dash.id);
     return c.json(
       { snapshots: all.filter((s) => s.id !== sid).map((s) => ({ ...s, createdAt: iso(s.createdAt) })) },
       200,

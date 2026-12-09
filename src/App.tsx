@@ -65,7 +65,7 @@ export default function App() {
   const canWrite = Boolean(conv && conv.access !== "view");
   const wasBusy = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
-  const [confirm, confirmDialog] = useConfirm();
+  const [confirm, confirmDialog, resetConfirm] = useConfirm();
   const theme = useTheme();
   const preference = useThemePreference();
 
@@ -121,14 +121,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    resetConfirm();
     setConv(null);
     setMessages([]);
     setDashboardId(null);
     setShareOpen(false);
     setPasswordOpen(false);
     setTab("chat");
+    setBusy(false);
+    setStatus(null);
+    setAnnouncement("");
+    setNotice(null);
+    setCreatingDemo(false);
+    setCreatingCatalog(false);
     if (activeId) void loadConversation(activeId);
-  }, [activeId, loadConversation, user?.id]);
+  }, [activeId, loadConversation, resetConfirm, user?.id]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

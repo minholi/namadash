@@ -79,6 +79,20 @@ describe("limites de dashboards e versões", () => {
     expect((await db.select().from(dashboards).where(eq(dashboards.id, published.dashboardId)))).toHaveLength(0);
   });
 
+  it("invalida o cache público ao apagar uma versão", async () => {
+    const conv = await newConversation();
+    const published = await publishDashboard(conv, null, USER, { ...SAMPLE, refreshMinutes: 5 }, simulated);
+    if (!published.ok) throw new Error(published.errors.join("; "));
+    const refreshed = await refreshDashboard(published.dashboardId, USER, {}, true, "segunda");
+    const link = await call("POST", `/api/dashboards/${published.dashboardId}/share/public`, { expiresInDays: 30 });
+    const token = String(link.body.url).split("/p/").pop();
+    expect((await call("GET", `/api/public/dashboards/${token}`)).status).toBe(200);
+    expect(publicCacheSize()).toBeGreaterThan(0);
+    const removed = await call("DELETE", `/api/dashboards/${published.dashboardId}/snapshots/${refreshed.id}`);
+    expect(removed.status).toBe(200);
+    expect(publicCacheSize()).toBe(0);
+  });
+
   it("invalida o cache público ao rotacionar o link", async () => {
     const conv = await newConversation();
     const published = await publishDashboard(conv, null, USER, { ...SAMPLE, refreshMinutes: 5 }, simulated);

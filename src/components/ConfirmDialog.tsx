@@ -28,8 +28,16 @@ export function useConfirm() {
     pending?.resolve(ok);
     setPending(null);
   };
+  // Fecha uma confirmação pendente quando a identidade muda: o diálogo não pode
+  // continuar mostrando títulos da conta anterior.
+  const reset = useCallback(() => {
+    setPending((current) => {
+      current?.resolve(false);
+      return null;
+    });
+  }, []);
   const dialog = pending ? <ConfirmDialog {...pending} onClose={close} /> : null;
-  return [confirm, dialog] as const;
+  return [confirm, dialog, reset] as const;
 }
 
 function ConfirmDialog({
