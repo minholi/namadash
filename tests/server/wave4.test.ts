@@ -16,5 +16,8 @@ describe("fonte simulada com role somente leitura", () => {
     await expect(
       simulated.callTool("run_query", { sql: "select set_config('statement_timeout', '0', false)" }),
     ).rejects.toThrow(/set_config/);
+    await expect(
+      simulated.callTool("run_query", { sql: "select lo_from_bytea(0, repeat('x', 10)::bytea)" }),
+    ).rejects.toThrow(/lo_from_bytea/);
   });
 });
