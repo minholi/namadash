@@ -94,18 +94,86 @@ export function bindParams(sql: string, params: Record<string, unknown>): { text
   return { text, values };
 }
 
+/** Remove literais e comentários para a checagem, preservando o SQL original para execução. */
+function stripSqlLiterals(sql: string): string {
+  let out = "";
+  for (let i = 0; i < sql.length; ) {
+    const ch = sql[i];
+    if (ch === "'") {
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === "'") {
+          if (sql[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        if (sql[i] === "\\") i += 2;
+        else i++;
+      }
+      out += "''";
+      continue;
+    }
+    if (ch === "$") {
+      const tag = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
+      if (tag) {
+        const end = sql.indexOf(tag[0], i + tag[0].length);
+        if (end === -1) throw new Error("Texto entre cifrões não terminado.");
+        i = end + tag[0].length;
+        out += "''";
+        continue;
+      }
+    }
+    if (ch === '"') {
+      // Identificador entre aspas: mantém o conteúdo para palavras proibidas não escaparem.
+      out += ch;
+      i++;
+      while (i < sql.length) {
+        out += sql[i];
+        if (sql[i] === '"') {
+          if (sql[i + 1] === '"') {
+            out += sql[i + 1];
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "-" && sql[i + 1] === "-") {
+      i += 2;
+      while (i < sql.length && sql[i] !== "\n") i++;
+      out += " ";
+      continue;
+    }
+    if (ch === "/" && sql[i + 1] === "*") {
+      i += 2;
+      while (i < sql.length && !(sql[i] === "*" && sql[i + 1] === "/")) i++;
+      i += 2;
+      out += " ";
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 /** Aceita apenas um SELECT (ou WITH ... SELECT). A proteção real é um usuário de banco somente leitura. */
 export function assertReadOnly(sql: string): string {
-  const cleaned = sql
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .trim()
-    .replace(/;+\s*$/, "");
+  const cleaned = sql.trim().replace(/;+\s*$/, "");
   if (!cleaned) throw new Error("A consulta está vazia.");
-  if (cleaned.includes(";")) throw new Error("Use apenas uma consulta por vez (sem ponto e vírgula no meio).");
-  if (!/^(select|with)\b/i.test(cleaned)) throw new Error("Só são aceitas consultas SELECT.");
-  // Remove textos entre aspas antes de procurar palavras proibidas, para 'update' como valor não falhar.
-  const withoutStrings = cleaned.replace(/'(?:[^']|'')*'/g, "''");
+  if (/U&["']/i.test(cleaned)) throw new Error("Identificadores U& não são permitidos.");
+  // A checagem roda sobre uma cópia sem literais/comentários, mas o SQL executado é o original.
+  const withoutStrings = stripSqlLiterals(cleaned);
+  if (!withoutStrings.trim()) throw new Error("A consulta está vazia.");
+  if (withoutStrings.includes(";")) throw new Error("Use apenas uma consulta por vez (sem ponto e vírgula no meio).");
+  if (!/^\s*(select|with)\b/i.test(withoutStrings)) throw new Error("Só são aceitas consultas SELECT.");
   const hit = withoutStrings.match(FORBIDDEN);
   if (hit) throw new Error(`A palavra "${hit[0]}" não é permitida: só consultas de leitura.`);
   return cleaned;

@@ -46,6 +46,14 @@ describe("assertReadOnly", () => {
 
   it("não se confunde com palavras proibidas dentro de textos entre aspas", () => {
     expect(() => assertReadOnly("select * from demo.pedidos where status = 'update'")).not.toThrow();
+    expect(() => assertReadOnly("select $q$update$q$ as x")).not.toThrow();
+    expect(() => assertReadOnly("select '-- não é comentário' as x")).not.toThrow();
+  });
+
+  it("não se deixa enganar por dollar-quoted strings nem por identificadores U&", () => {
+    expect(() => assertReadOnly("select $q$'$q$, lo_from_bytea(0, 'x'::bytea)")).toThrow(/lo_from_bytea/);
+    expect(() => assertReadOnly("select $q$'$q$, set_config('role','postgres',false)")).toThrow(/set_config/);
+    expect(() => assertReadOnly('select U&"lo\\005fcreat"(0)')).toThrow(/U&/);
   });
 
   it("recusa consulta vazia", () => {
