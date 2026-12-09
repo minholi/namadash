@@ -59,4 +59,17 @@ describe("limites de dashboards e versões", () => {
     expect(deleted.status).toBe(200);
     expect(publicCacheSize()).toBe(0);
   });
+
+  it("invalida o cache público ao rotacionar o link", async () => {
+    const conv = await newConversation();
+    const published = await publishDashboard(conv, null, USER, { ...SAMPLE, refreshMinutes: 5 }, simulated);
+    if (!published.ok) throw new Error(published.errors.join("; "));
+    const first = await call("POST", `/api/dashboards/${published.dashboardId}/share/public`, { expiresInDays: 30 });
+    const token = String(first.body.url).split("/p/").pop();
+    expect((await call("GET", `/api/public/dashboards/${token}`)).status).toBe(200);
+    expect(publicCacheSize()).toBeGreaterThan(0);
+    const rotated = await call("POST", `/api/dashboards/${published.dashboardId}/share/public`, { expiresInDays: 30 });
+    expect(rotated.status).toBe(200);
+    expect(publicCacheSize()).toBe(0);
+  });
 });

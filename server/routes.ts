@@ -1304,7 +1304,7 @@ api.openapi(
     const urlChanged = Boolean(body.url && body.url !== row.url);
     const authChanged = Boolean(body.auth && body.auth !== row.auth);
     if (row.url && (urlChanged || authChanged || body.enabled === false)) {
-      await disconnectOAuth(row.url);
+      await disconnectOAuth(row.url, redirectUrlFor(row));
     }
 
     await db
@@ -1397,8 +1397,12 @@ api.openapi(
     },
   }),
   async (c) => {
-    const { source, error } = await sourceForOAuth(c.req.valid("param").id);
+    const id = c.req.valid("param").id;
+    const { source, error } = await sourceForOAuth(id);
     if (!source) return c.json({ error: error ?? "Fonte indisponível." }, 400);
+    // Fecha o cliente antigo antes de abrir uma geração nova: requisições concorrentes
+    // não podem ler a geração pós-reconnect e gravar tokens da conexão anterior.
+    await closeSource(id);
     try {
       return c.json({ url: await source.oauth!.start() }, 200);
     } catch (e) {

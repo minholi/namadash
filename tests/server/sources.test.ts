@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { db } from "../../server/db";
 import { conversations, dataSources, SIMULATED_SOURCE_ID } from "../../server/schema";
 import { createSession } from "../../server/auth";
+import { oauthRedirectUrl } from "../../server/sources/oauth";
+import { mcpClients } from "../../server/schema";
 import { call, newConversation, setupDb, USER } from "./fixtures";
 
 // Cadastro de fontes, isolamento por fonte e vínculo das conversas.
@@ -86,6 +88,21 @@ describe("fontes de dados", () => {
     const list = await call("GET", "/api/sources", undefined, { cookie: `namadash_session=${session.token}` });
     const item = (list.body as { id: string; url: string | null }[]).find((entry) => entry.id === source.id);
     expect(item?.url).toBe("https://metabase.example.com/");
+  });
+
+  it("esquece o registro OAuth ao trocar a URL da fonte", async () => {
+    const source = await createSource({
+      name: "OAuth mutável",
+      url: "https://oauth-a.example.com/mcp",
+      auth: "oauth",
+      token: undefined,
+    });
+    const redirect = oauthRedirectUrl(source.id);
+    await db.insert(mcpClients).values({ redirectUrl: redirect, data: "registro-antigo" });
+    const patched = await call("PATCH", `/api/sources/${source.id}`, { url: "https://oauth-b.example.com/mcp" });
+    expect(patched.status).toBe(200);
+    const rows = await db.select().from(mcpClients).where(eq(mcpClients.redirectUrl, redirect));
+    expect(rows).toHaveLength(0);
   });
 
   it("não exclui fonte em uso, mas desativa", async () => {

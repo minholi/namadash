@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { auth, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -43,41 +43,59 @@ async function load(sourceUrl: string): Promise<Saved> {
 
 // Serializa o ciclo ler-alterar-gravar por fonte: dois callbacks do provedor não podem
 // sobrescrever um ao outro com a mesma geração lida.
-const saveQueues = new Map<string, Promise<void>>();
+const saveQueues = new Map<string, Promise<unknown>>();
 
-async function save(sourceUrl: string, change: Partial<Saved>) {
+async function save(sourceUrl: string, change: Partial<Saved>, expectedGeneration?: number): Promise<number> {
   const previous = saveQueues.get(sourceUrl) ?? Promise.resolve();
   const task = previous.catch(() => {}).then(async () => {
     const current = await load(sourceUrl);
-    const generation = current.generation ?? 0;
+    // Quando o chamador conhece a geração da operação, uma desconexão/reconexão no meio
+    // do refresh falha o setWhere em vez de gravar tokens velhos na conexão nova.
+    const generation = expectedGeneration ?? current.generation ?? 0;
     const { generation: _generation, ...rest } = current;
     const data = encrypt(JSON.stringify({ ...rest, ...change }));
-    await db
+    if (expectedGeneration !== undefined) {
+      // Gravação vinculada a uma operação: só atualiza a linha que ainda está na geração lida.
+      // Nunca insere, para uma linha apagada não ser ressuscitada por um refresh velho.
+      const rows = await db
+        .update(mcpConnections)
+        .set({ data, updatedAt: new Date(), generation: sql`${mcpConnections.generation} + 1` })
+        .where(and(eq(mcpConnections.sourceUrl, sourceUrl), eq(mcpConnections.generation, expectedGeneration)))
+        .returning({ generation: mcpConnections.generation });
+      if (!rows.length) throw new Error("A conexão OAuth mudou durante a operação. Reconecte a fonte.");
+      return rows[0].generation;
+    }
+    const rows = await db
       .insert(mcpConnections)
       .values({ sourceUrl, data, generation })
       .onConflictDoUpdate({
         target: mcpConnections.sourceUrl,
         set: { data, updatedAt: new Date(), generation: sql`${mcpConnections.generation} + 1` },
         setWhere: eq(mcpConnections.generation, generation),
-      });
+      })
+      .returning({ generation: mcpConnections.generation });
+    if (!rows.length) throw new Error("A conexão OAuth mudou durante a operação. Reconecte a fonte.");
+    return rows[0].generation;
   });
   saveQueues.set(sourceUrl, task);
   try {
-    await task;
+    return await task;
   } finally {
     if (saveQueues.get(sourceUrl) === task) saveQueues.delete(sourceUrl);
   }
 }
 
 /** Inicia um novo consentimento: limpa o tombstone e incrementa a geração. */
-async function beginOAuth(sourceUrl: string) {
-  await db
+async function beginOAuth(sourceUrl: string): Promise<number> {
+  const [row] = await db
     .insert(mcpConnections)
     .values({ sourceUrl, data: encrypt("{}"), generation: 1, revokedAt: null })
     .onConflictDoUpdate({
       target: mcpConnections.sourceUrl,
       set: { data: encrypt("{}"), generation: sql`${mcpConnections.generation} + 1`, revokedAt: null, updatedAt: new Date() },
-    });
+    })
+    .returning({ generation: mcpConnections.generation });
+  return row.generation;
 }
 
 class SourceProvider implements OAuthClientProvider {
@@ -85,12 +103,22 @@ class SourceProvider implements OAuthClientProvider {
   private lastState: string | null = null;
   private callbackState: string | null = null;
   private verifierOverride: string | null = null;
+  /** Geração da conexão que esta operação leu; toda gravação exige que ela continue atual. */
+  private writeGeneration: number | undefined;
 
   constructor(
     private readonly sourceUrl: string,
     private readonly redirectUrlValue: string,
     private readonly scope: string,
   ) {}
+
+  useWriteGeneration(generation: number | undefined) {
+    this.writeGeneration = generation;
+  }
+
+  private async write(change: Partial<Saved>): Promise<void> {
+    this.writeGeneration = await save(this.sourceUrl, change, this.writeGeneration);
+  }
 
   get redirectUrl() {
     return this.redirectUrlValue;
@@ -111,10 +139,11 @@ class SourceProvider implements OAuthClientProvider {
     const state = randomBytes(24).toString("hex");
     this.lastState = state;
     const saved = await load(this.sourceUrl);
+    this.writeGeneration = saved.generation ?? 0;
     const pending = { ...(saved.pending ?? {}), [state]: "" };
     const keys = Object.keys(pending);
     while (keys.length > 10) delete pending[keys.shift()!];
-    await save(this.sourceUrl, { pending });
+    await this.write({ pending });
     return state;
   }
 
@@ -143,11 +172,16 @@ class SourceProvider implements OAuthClientProvider {
   }
 
   async tokens() {
-    return (await load(this.sourceUrl)).tokens;
+    const saved = await load(this.sourceUrl);
+    // O SDK chama tokens() em toda requisição. A primeira leitura fixa a geração desta
+    // conexão; leituras concorrentes posteriores não podem adotar a geração de um
+    // reconnect e fazer um refresh velho passar pelo setWhere.
+    if (this.writeGeneration === undefined) this.writeGeneration = saved.generation;
+    return saved.tokens;
   }
 
   async saveTokens(tokens: OAuthTokens) {
-    await save(this.sourceUrl, { tokens });
+    await this.write({ tokens });
   }
 
   redirectToAuthorization(url: URL) {
@@ -158,9 +192,9 @@ class SourceProvider implements OAuthClientProvider {
     if (this.lastState) {
       const saved = await load(this.sourceUrl);
       const pending = { ...(saved.pending ?? {}), [this.lastState]: verifier };
-      await save(this.sourceUrl, { pending });
+      await this.write({ pending });
     } else {
-      await save(this.sourceUrl, { verifier });
+      await this.write({ verifier });
     }
   }
 
@@ -173,8 +207,8 @@ class SourceProvider implements OAuthClientProvider {
   }
 
   async invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery") {
-    if (scope === "all" || scope === "tokens") await save(this.sourceUrl, { tokens: undefined });
-    if (scope === "all" || scope === "verifier") await save(this.sourceUrl, { verifier: undefined, state: undefined, pending: undefined });
+    if (scope === "all" || scope === "tokens") await this.write({ tokens: undefined });
+    if (scope === "all" || scope === "verifier") await this.write({ verifier: undefined, state: undefined, pending: undefined });
     if (scope === "all" || scope === "client") {
       await db.delete(mcpClients).where(eq(mcpClients.redirectUrl, this.redirectUrlValue));
     }
@@ -183,8 +217,9 @@ class SourceProvider implements OAuthClientProvider {
 
 /** Inicia o consentimento e devolve a URL para a qual o navegador deve ir. */
 export async function startOAuth(sourceUrl: string, redirectUrl: string, scope = METABASE_SCOPES): Promise<string> {
-  await beginOAuth(sourceUrl);
+  const generation = await beginOAuth(sourceUrl);
   const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
+  provider.useWriteGeneration(generation);
   let result: Awaited<ReturnType<typeof auth>>;
   try {
     result = await auth(provider, { serverUrl: sourceUrl, scope });
@@ -205,6 +240,7 @@ export async function finishOAuth(sourceUrl: string, redirectUrl: string, code: 
   if (!verifier) throw new Error("Pedido de login inválido ou vencido. Tente conectar de novo.");
   const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
   provider.useCallbackState(state, verifier);
+  provider.useWriteGeneration(saved.generation);
   const result = await auth(provider, { serverUrl: sourceUrl, authorizationCode: code, scope });
   if (result !== "AUTHORIZED") throw new Error("O login OAuth não foi concluído.");
   const pending = { ...(saved.pending ?? {}) };
@@ -247,3 +283,7 @@ export async function disconnectOAuth(sourceUrl: string, redirectUrl?: string): 
 export async function forgetOAuthClient(redirectUrl: string): Promise<void> {
   await db.delete(mcpClients).where(eq(mcpClients.redirectUrl, redirectUrl));
 }
+
+/** Seam de teste: exercita a guarda de geração sem um provedor OAuth real. */
+export const saveOAuthForTest = save;
+export const beginOAuthForTest = beginOAuth;

@@ -3,7 +3,16 @@ import { decrypt, encrypt } from "../../server/crypto";
 import { db, migrateDb } from "../../server/db";
 import { mcpClients, mcpConnections } from "../../server/schema";
 import { eq } from "drizzle-orm";
-import { LEGACY_OAUTH_REDIRECT_URL, disconnectOAuth, finishOAuth, oauthIsConnected, oauthRedirectUrl } from "../../server/sources/oauth";
+import {
+  LEGACY_OAUTH_REDIRECT_URL,
+  beginOAuthForTest,
+  disconnectOAuth,
+  finishOAuth,
+  oauthIsConnected,
+  oauthRedirectUrl,
+  saveOAuthForTest,
+  createOAuthTransport,
+} from "../../server/sources/oauth";
 
 beforeAll(async () => {
   await migrateDb();
@@ -52,6 +61,47 @@ describe("OAuth", () => {
     expect(await oauthIsConnected(url)).toBe(false);
     const [row] = await db.select().from(mcpConnections).where(eq(mcpConnections.sourceUrl, url));
     expect(row?.revokedAt).not.toBeNull();
+  });
+
+  it("recusa uma gravação com geração velha depois de desconectar e reconectar", async () => {
+    const url = "https://race.example.com/mcp";
+    const first = await beginOAuthForTest(url);
+    await saveOAuthForTest(url, { tokens: { access_token: "primeiro", token_type: "Bearer" } }, first);
+    expect(await oauthIsConnected(url)).toBe(true);
+
+    await disconnectOAuth(url);
+    expect(await oauthIsConnected(url)).toBe(false);
+
+    // Refresh que começou antes da desconexão tenta gravar depois do tombstone.
+    await expect(
+      saveOAuthForTest(url, { tokens: { access_token: "velho", token_type: "Bearer" } }, first + 1),
+    ).rejects.toThrow(/mudou durante a operação/);
+    expect(await oauthIsConnected(url)).toBe(false);
+
+    // Reconectar abre uma geração nova; a gravação velha continua recusada.
+    const second = await beginOAuthForTest(url);
+    await expect(
+      saveOAuthForTest(url, { tokens: { access_token: "velho", token_type: "Bearer" } }, first + 1),
+    ).rejects.toThrow(/mudou durante a operação/);
+    await saveOAuthForTest(url, { tokens: { access_token: "novo", token_type: "Bearer" } }, second);
+    expect(await oauthIsConnected(url)).toBe(true);
+  });
+
+  it("não deixa um provider em voo adotar a geração do reconnect", async () => {
+    const url = "https://provider-race.example.com/mcp";
+    const redirect = oauthRedirectUrl("00000000-0000-4000-8000-000000000011");
+    const oldTokens = { access_token: "velho", refresh_token: "refresh-velho", token_type: "Bearer" };
+    const first = await beginOAuthForTest(url);
+    await saveOAuthForTest(url, { tokens: oldTokens }, first);
+    const { provider } = createOAuthTransport(url, redirect);
+    expect(await provider.tokens()).toMatchObject({ access_token: "velho" });
+
+    const second = await beginOAuthForTest(url);
+    expect(second).toBeGreaterThan(first);
+    // Uma requisição concorrente lê a linha já limpa, mas o provider mantém a geração antiga.
+    expect(await provider.tokens()).toBeUndefined();
+    await expect(provider.saveTokens(oldTokens)).rejects.toThrow(/mudou durante a operação/);
+    expect(await oauthIsConnected(url)).toBe(false);
   });
 
   it("recusa callback com state inválido antes de falar com o provedor", async () => {

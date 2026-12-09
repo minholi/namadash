@@ -44,6 +44,7 @@ export async function createOrRotatePublicLink(dashboardId: string, createdBy: s
       },
     })
     .returning();
+  clearPublicCache(dashboardId);
   return { token, url: publicDashboardUrl(token), expiresAt: row.expiresAt, createdAt: row.createdAt };
 }
 
@@ -66,7 +67,7 @@ export async function revokePublicLink(dashboardId: string): Promise<boolean> {
     .set({ revokedAt: new Date() })
     .where(and(eq(dashboardPublicLinks.dashboardId, dashboardId), isNull(dashboardPublicLinks.revokedAt)))
     .returning({ id: dashboardPublicLinks.id });
-  publicCache.delete(dashboardId);
+  clearPublicCache(dashboardId);
   return rows.length > 0;
 }
 
@@ -79,7 +80,10 @@ type CachedSnapshot = {
 
 const MAX_PUBLIC_CACHE = 50;
 const publicCache = new Map<string, { snapshot: CachedSnapshot; fetchedAt: number }>();
-const inflight = new Map<string, Promise<CachedSnapshot>>();
+const inflight = new Map<string, { epoch: number; promise: Promise<CachedSnapshot> }>();
+// Invalidação é rara: uma época global basta para impedir que um refresh em voo
+// repovoe o cache depois de um delete/revogação/rotação, sem mapa por dashboard.
+let cacheEpoch = 0;
 
 function cachePut(dashboardId: string, value: { snapshot: CachedSnapshot; fetchedAt: number }) {
   if (!publicCache.has(dashboardId) && publicCache.size >= MAX_PUBLIC_CACHE) {
@@ -89,9 +93,11 @@ function cachePut(dashboardId: string, value: { snapshot: CachedSnapshot; fetche
   publicCache.set(dashboardId, value);
 }
 
-/** Invalida o cache público ao apagar uma dashboard ou conversa. */
+/** Invalida o cache público ao apagar uma dashboard ou conversa, ou ao rotacionar o link. */
 export function clearPublicCache(dashboardId: string) {
   publicCache.delete(dashboardId);
+  cacheEpoch += 1;
+  inflight.delete(dashboardId);
 }
 
 export function publicCacheSize() {
@@ -133,8 +139,13 @@ async function refreshedSnapshot(dashboardId: string, userId: string, params: Re
   const cached = publicCache.get(dashboardId);
   if (cached && Date.now() - cached.fetchedAt < Math.max(1000, minutes * 60_000 - 1000)) return cached.snapshot;
   const running = inflight.get(dashboardId);
-  if (running) return running;
-  const promise = refreshDashboard(dashboardId, userId, params, false)
+  if (running) return running.promise;
+  if (inflight.size >= MAX_PUBLIC_CACHE) {
+    throw new Error("Muitas atualizações públicas ao mesmo tempo. Tente de novo em instantes.");
+  }
+  const epoch = cacheEpoch;
+  let promise!: Promise<CachedSnapshot>;
+  promise = refreshDashboard(dashboardId, userId, params, false)
     .then((snapshot) => {
       const value: CachedSnapshot = {
         data: snapshot.data,
@@ -142,11 +153,14 @@ async function refreshedSnapshot(dashboardId: string, userId: string, params: Re
         errors: snapshot.errors,
         createdAt: snapshot.createdAt,
       };
-      cachePut(dashboardId, { snapshot: value, fetchedAt: Date.now() });
+      // Só cacheia se nada invalidou o cache enquanto a consulta rodava.
+      if (cacheEpoch === epoch) cachePut(dashboardId, { snapshot: value, fetchedAt: Date.now() });
       return value;
     })
-    .finally(() => inflight.delete(dashboardId));
-  inflight.set(dashboardId, promise);
+    .finally(() => {
+      if (inflight.get(dashboardId)?.promise === promise) inflight.delete(dashboardId);
+    });
+  inflight.set(dashboardId, { epoch, promise });
   return promise;
 }
 
