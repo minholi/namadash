@@ -896,8 +896,10 @@ api.openapi(
     const { token } = c.req.valid("param");
     const body = c.req.valid("json");
     try {
-      const user = await acceptInvite(token, body);
-      const session = await createSession(user.id);
+      const { credentialVersion, ...user } = await acceptInvite(token, body);
+      // A sessão nasce presa à versão da conta recém-criada: um reset entre a criação
+      // e a emissão do cookie invalida esta sessão em vez de emitir uma válida.
+      const session = await createSession(user.id, credentialVersion);
       setSessionCookie(c, session.token, session.expiresAt);
       await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.invite_accept", method: "POST", path: c.req.path, status: 200, ip: clientIp(c) });
       return c.json({ user }, 200);

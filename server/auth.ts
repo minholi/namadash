@@ -120,7 +120,7 @@ export async function createUserByAdmin(input: {
   email: string;
   password: string;
   role: UserRole;
-}): Promise<AuthUser> {
+}): Promise<AuthenticatedUser> {
   const email = normalizeEmail(input.email);
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (existing) throw new Error("Já existe uma conta com esse e-mail.");
@@ -129,7 +129,13 @@ export async function createUserByAdmin(input: {
     .insert(users)
     .values({ email, name: input.name.trim(), passwordHash, role: input.role })
     .returning();
-  return { id: row.id, name: row.name, email: row.email, role: row.role as UserRole };
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role as UserRole,
+    credentialVersion: row.credentialVersion,
+  };
 }
 
 export async function resetUserPassword(userId: string, password: string): Promise<boolean> {
@@ -147,11 +153,13 @@ export async function resetUserPassword(userId: string, password: string): Promi
 }
 
 export async function changeOwnPassword(userId: string, currentPassword: string, newPassword: string): Promise<number> {
-  const [row] = await db.select().from(users).where(eq(users.id, userId));
-  if (!row) throw new Error("Conta não encontrada.");
-  if (!(await verifyPassword(currentPassword, row.passwordHash))) throw new Error("A senha atual está incorreta.");
   const passwordHash = await hashPassword(newPassword);
   return db.transaction(async (tx) => {
+    // Trava a linha antes de conferir a senha: um reset concorrente não pode ser
+    // sobrescrito pela troca que leu o hash antigo.
+    const [row] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    if (!row) throw new Error("Conta não encontrada.");
+    if (!(await verifyPassword(currentPassword, row.passwordHash))) throw new Error("A senha atual está incorreta.");
     const [updated] = await tx
       .update(users)
       .set({ passwordHash, updatedAt: new Date(), credentialVersion: sql`${users.credentialVersion} + 1` })

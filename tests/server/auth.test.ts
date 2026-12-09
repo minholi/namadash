@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSession, getSessionUser, hashPasswordForTest, verifyPasswordForTest } from "../../server/auth";
+import {
+  changeOwnPassword,
+  createSession,
+  createUserByAdmin,
+  getSessionUser,
+  hashPasswordForTest,
+  resetUserPassword,
+  verifyPasswordForTest,
+} from "../../server/auth";
 import { db } from "../../server/db";
 import { users } from "../../server/schema";
 import { call, newConversation, setupDb } from "./fixtures";
@@ -146,5 +154,21 @@ describe("primeiro acesso", () => {
     }
     const blocked = await call("POST", "/api/auth/login", { email: "brute@example.com", password: "errada" });
     expect(blocked.status).toBe(429);
+  });
+});
+
+describe("troca de senha", () => {
+  it("confere a senha atual contra o hash vigente depois de um reset", async () => {
+    const created = await createUserByAdmin({
+      name: "Troca",
+      email: "troca-senha@example.com",
+      password: "senha-antiga-123",
+      role: "member",
+    });
+    await resetUserPassword(created.id, "senha-resetada-123");
+    await expect(changeOwnPassword(created.id, "senha-antiga-123", "senha-nova-123")).rejects.toThrow(/atual/);
+    const version = await changeOwnPassword(created.id, "senha-resetada-123", "senha-nova-123");
+    const session = await createSession(created.id, version);
+    expect((await getSessionUser(session.token))?.id).toBe(created.id);
   });
 });

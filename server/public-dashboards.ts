@@ -79,22 +79,50 @@ type CachedSnapshot = {
 };
 
 const MAX_PUBLIC_CACHE = 50;
-const publicCache = new Map<string, { snapshot: CachedSnapshot; fetchedAt: number }>();
+const MAX_PUBLIC_CACHE_ENTRY_BYTES = Number(process.env.MAX_PUBLIC_CACHE_ENTRY_BYTES ?? 2 * 1024 * 1024);
+const MAX_PUBLIC_CACHE_BYTES = Number(process.env.MAX_PUBLIC_CACHE_BYTES ?? 16 * 1024 * 1024);
+const publicCache = new Map<string, { snapshot: CachedSnapshot; fetchedAt: number; size: number }>();
+let publicCacheBytes = 0;
 const inflight = new Map<string, { epoch: number; promise: Promise<CachedSnapshot> }>();
 // Invalidação é rara: uma época global basta para impedir que um refresh em voo
 // repovoe o cache depois de um delete/revogação/rotação, sem mapa por dashboard.
 let cacheEpoch = 0;
 
+function cacheBytes(value: { snapshot: CachedSnapshot }) {
+  return Buffer.byteLength(JSON.stringify(value.snapshot), "utf8");
+}
+
 function cachePut(dashboardId: string, value: { snapshot: CachedSnapshot; fetchedAt: number }) {
-  if (!publicCache.has(dashboardId) && publicCache.size >= MAX_PUBLIC_CACHE) {
-    const oldest = publicCache.keys().next().value;
-    if (oldest !== undefined) publicCache.delete(oldest);
+  const size = cacheBytes(value);
+  // Uma entrada gigante não fica no processo; a próxima leitura pública recalcula.
+  if (size > MAX_PUBLIC_CACHE_ENTRY_BYTES || size > MAX_PUBLIC_CACHE_BYTES) return;
+  const previous = publicCache.get(dashboardId);
+  if (previous) {
+    publicCache.delete(dashboardId);
+    publicCacheBytes -= previous.size;
   }
-  publicCache.set(dashboardId, value);
+  while (publicCache.size >= MAX_PUBLIC_CACHE) {
+    const oldest = publicCache.keys().next().value;
+    if (oldest === undefined) break;
+    const entry = publicCache.get(oldest);
+    if (entry) publicCacheBytes -= entry.size;
+    publicCache.delete(oldest);
+  }
+  while (publicCacheBytes + size > MAX_PUBLIC_CACHE_BYTES && publicCache.size > 0) {
+    const oldest = publicCache.keys().next().value;
+    if (oldest === undefined) break;
+    const entry = publicCache.get(oldest);
+    if (entry) publicCacheBytes -= entry.size;
+    publicCache.delete(oldest);
+  }
+  publicCache.set(dashboardId, { ...value, size });
+  publicCacheBytes += size;
 }
 
 /** Invalida o cache público ao apagar uma dashboard ou conversa, ou ao rotacionar o link. */
 export function clearPublicCache(dashboardId: string) {
+  const entry = publicCache.get(dashboardId);
+  if (entry) publicCacheBytes -= entry.size;
   publicCache.delete(dashboardId);
   cacheEpoch += 1;
   inflight.delete(dashboardId);
@@ -102,6 +130,10 @@ export function clearPublicCache(dashboardId: string) {
 
 export function publicCacheSize() {
   return publicCache.size;
+}
+
+export function publicCacheBytesSize() {
+  return publicCacheBytes;
 }
 
 function stripActions(components: unknown[]): unknown[] {

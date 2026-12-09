@@ -6,7 +6,7 @@ import {
   refreshDashboard,
   snapshotsOf,
 } from "../../server/dashboards";
-import { publicCacheSize } from "../../server/public-dashboards";
+import { publicCacheBytesSize, publicCacheSize } from "../../server/public-dashboards";
 import { simulated } from "../../server/sources";
 import { db } from "../../server/db";
 import { dashboards, messages } from "../../server/schema";

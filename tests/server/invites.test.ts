@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { acceptInvite } from "../../server/invites";
+import { createSession, getSessionUser, resetUserPassword } from "../../server/auth";
 import { call, setupDb } from "./fixtures";
 
 beforeAll(setupDb);
@@ -31,6 +33,14 @@ describe("convites", () => {
     const login = await call("POST", "/api/auth/login", { email: "convite@example.com", password: "senha-do-convite" });
     expect(login.status).toBe(200);
     expect(login.body.user.email).toBe("convite@example.com");
+  });
+
+  it("amarra a sessão do convite à versão da conta criada", async () => {
+    const created = await call("POST", "/api/invites", { email: "convite-race@example.com", role: "member" });
+    const user = await acceptInvite(created.body.token, { name: "Corrida", password: "senha-do-convite" });
+    await resetUserPassword(user.id, "senha-resetada");
+    const session = await createSession(user.id, user.credentialVersion);
+    expect(await getSessionUser(session.token)).toBeNull();
   });
 
   it("recusa token inválido e e-mail já cadastrado", async () => {
