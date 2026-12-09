@@ -79,8 +79,12 @@ type CachedSnapshot = {
 };
 
 const MAX_PUBLIC_CACHE = 50;
-const MAX_PUBLIC_CACHE_ENTRY_BYTES = Number(process.env.MAX_PUBLIC_CACHE_ENTRY_BYTES ?? 2 * 1024 * 1024);
-const MAX_PUBLIC_CACHE_BYTES = Number(process.env.MAX_PUBLIC_CACHE_BYTES ?? 16 * 1024 * 1024);
+const configuredEntryBytes = Number(process.env.MAX_PUBLIC_CACHE_ENTRY_BYTES ?? 2 * 1024 * 1024);
+const configuredTotalBytes = Number(process.env.MAX_PUBLIC_CACHE_BYTES ?? 16 * 1024 * 1024);
+const MAX_PUBLIC_CACHE_ENTRY_BYTES =
+  Number.isFinite(configuredEntryBytes) && configuredEntryBytes > 0 ? Math.floor(configuredEntryBytes) : 2 * 1024 * 1024;
+const MAX_PUBLIC_CACHE_BYTES =
+  Number.isFinite(configuredTotalBytes) && configuredTotalBytes > 0 ? Math.floor(configuredTotalBytes) : 16 * 1024 * 1024;
 const publicCache = new Map<string, { snapshot: CachedSnapshot; fetchedAt: number; size: number }>();
 let publicCacheBytes = 0;
 const inflight = new Map<string, { epoch: number; promise: Promise<CachedSnapshot> }>();
