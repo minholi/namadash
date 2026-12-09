@@ -1143,6 +1143,7 @@ api.openapi(
     try {
       const source = await getSource(row.id);
       if (!source.oauth) return c.json({ error: "Esta fonte não usa OAuth." }, 400);
+      await closeSource(row.id);
       return c.json({ url: await source.oauth.start() }, 200);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "Não foi possível iniciar o login." }, 502);
@@ -1984,6 +1985,7 @@ api.openapi(
       .delete(dashboards)
       .where(and(eq(dashboards.messageId, mid), eq(dashboards.conversationId, conv.id)))
       .returning({ id: dashboards.id });
+    for (const deleted of gone) clearPublicCache(deleted.id);
     await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, conv.id));
     return c.json({ ok: true, deletedDashboards: gone.map((d) => d.id) }, 200);
   },

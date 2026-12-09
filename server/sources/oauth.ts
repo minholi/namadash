@@ -120,6 +120,11 @@ class SourceProvider implements OAuthClientProvider {
     this.writeGeneration = await save(this.sourceUrl, change, this.writeGeneration);
   }
 
+  /** Limpeza do consentimento concluído, na geração que o próprio fluxo avançou. */
+  async saveCleanup(change: Partial<Saved>): Promise<void> {
+    await this.write(change);
+  }
+
   get redirectUrl() {
     return this.redirectUrlValue;
   }
@@ -139,7 +144,7 @@ class SourceProvider implements OAuthClientProvider {
     const state = randomBytes(24).toString("hex");
     this.lastState = state;
     const saved = await load(this.sourceUrl);
-    this.writeGeneration = saved.generation ?? 0;
+    if (this.writeGeneration === undefined) this.writeGeneration = saved.generation ?? 0;
     const pending = { ...(saved.pending ?? {}), [state]: "" };
     const keys = Object.keys(pending);
     while (keys.length > 10) delete pending[keys.shift()!];
@@ -245,7 +250,7 @@ export async function finishOAuth(sourceUrl: string, redirectUrl: string, code: 
   if (result !== "AUTHORIZED") throw new Error("O login OAuth não foi concluído.");
   const pending = { ...(saved.pending ?? {}) };
   delete pending[state];
-  await save(sourceUrl, {
+  await provider.saveCleanup({
     pending: Object.keys(pending).length ? pending : undefined,
     state: undefined,
     verifier: undefined,

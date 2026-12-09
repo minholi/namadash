@@ -104,6 +104,17 @@ describe("OAuth", () => {
     expect(await oauthIsConnected(url)).toBe(false);
   });
 
+  it("não deixa o state adotar a geração de um reconnect concorrente", async () => {
+    const url = "https://state-race.example.com/mcp";
+    const redirect = oauthRedirectUrl("00000000-0000-4000-8000-000000000012");
+    await beginOAuthForTest(url);
+    const { provider } = createOAuthTransport(url, redirect);
+    await provider.tokens(); // fixa a geração do provider
+    const second = await beginOAuthForTest(url);
+    expect(second).toBeGreaterThan(1);
+    await expect(provider.state()).rejects.toThrow(/mudou durante a operação/);
+  });
+
   it("recusa callback com state inválido antes de falar com o provedor", async () => {
     await expect(
       finishOAuth("https://metabase.example.com/api/metabase-mcp", LEGACY_OAUTH_REDIRECT_URL, "code", "state-errado"),

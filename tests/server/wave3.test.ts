@@ -8,6 +8,9 @@ import {
 } from "../../server/dashboards";
 import { publicCacheSize } from "../../server/public-dashboards";
 import { simulated } from "../../server/sources";
+import { db } from "../../server/db";
+import { dashboards, messages } from "../../server/schema";
+import { eq } from "drizzle-orm";
 import { call, newConversation, SAMPLE, setupDb, USER } from "./fixtures";
 
 beforeAll(setupDb);
@@ -58,6 +61,22 @@ describe("limites de dashboards e versões", () => {
     const deleted = await call("DELETE", `/api/dashboards/${published.dashboardId}`);
     expect(deleted.status).toBe(200);
     expect(publicCacheSize()).toBe(0);
+  });
+
+  it("invalida o cache público ao apagar a mensagem que publicou a dashboard", async () => {
+    const conv = await newConversation();
+    const [msg] = await db.insert(messages).values({ conversationId: conv, role: "assistant", content: "publicada" }).returning();
+    const published = await publishDashboard(conv, msg.id, USER, { ...SAMPLE, refreshMinutes: 5 }, simulated);
+    if (!published.ok) throw new Error(published.errors.join("; "));
+    const link = await call("POST", `/api/dashboards/${published.dashboardId}/share/public`, { expiresInDays: 30 });
+    const token = String(link.body.url).split("/p/").pop();
+    expect((await call("GET", `/api/public/dashboards/${token}`)).status).toBe(200);
+    expect(publicCacheSize()).toBeGreaterThan(0);
+    const removed = await call("DELETE", `/api/conversations/${conv}/messages/${msg.id}`);
+    expect(removed.status).toBe(200);
+    expect((removed.body as { deletedDashboards: string[] }).deletedDashboards).toContain(published.dashboardId);
+    expect(publicCacheSize()).toBe(0);
+    expect((await db.select().from(dashboards).where(eq(dashboards.id, published.dashboardId)))).toHaveLength(0);
   });
 
   it("invalida o cache público ao rotacionar o link", async () => {
