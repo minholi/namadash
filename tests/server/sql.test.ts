@@ -31,6 +31,11 @@ describe("assertReadOnly", () => {
   it("recusa palavras proibidas escondidas dentro de um SELECT", () => {
     expect(() => assertReadOnly("with x as (delete from demo.pedidos returning *) select * from x")).toThrow(/delete/);
     expect(() => assertReadOnly("select pg_sleep(10)")).toThrow(/pg_sleep/);
+    expect(() => assertReadOnly("select pg_sleep_for('1 hour')")).toThrow(/pg_sleep_for/);
+    expect(() => assertReadOnly("select query_to_xml('select 1', true, false, '')")).toThrow(/query_to_xml/);
+    expect(() => assertReadOnly("select pg_read_binary_file('/etc/passwd')")).toThrow(/pg_read_binary_file/);
+    expect(() => assertReadOnly("select pg_stat_file('/etc/passwd')")).toThrow(/pg_stat_file/);
+    expect(() => assertReadOnly("select 1 into nova_tabela")).toThrow(/into/);
   });
 
   it("não se confunde com palavras proibidas dentro de textos entre aspas", () => {

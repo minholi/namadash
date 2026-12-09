@@ -1,0 +1,51 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  MAX_DASHBOARDS_PER_CONVERSATION,
+  MAX_DASHBOARD_SNAPSHOTS,
+  publishDashboard,
+  refreshDashboard,
+  snapshotsOf,
+} from "../../server/dashboards";
+import { publicCacheSize } from "../../server/public-dashboards";
+import { simulated } from "../../server/sources";
+import { call, newConversation, SAMPLE, setupDb, USER } from "./fixtures";
+
+beforeAll(setupDb);
+
+describe("limites de dashboards e versões", () => {
+  it("mantém no máximo o número configurado de versões", async () => {
+    const conv = await newConversation();
+    const published = await publishDashboard(conv, null, USER, SAMPLE, simulated);
+    if (!published.ok) throw new Error(published.errors.join("; "));
+    for (let i = 0; i < MAX_DASHBOARD_SNAPSHOTS + 3; i++) {
+      await refreshDashboard(published.dashboardId, USER, {}, true, `v${i}`, simulated);
+    }
+    const versions = await snapshotsOf(published.dashboardId);
+    expect(versions.length).toBeLessThanOrEqual(MAX_DASHBOARD_SNAPSHOTS);
+  });
+
+  it("limita a quantidade de dashboards por conversa", async () => {
+    const conv = await newConversation();
+    for (let i = 0; i < MAX_DASHBOARDS_PER_CONVERSATION; i++) {
+      const result = await publishDashboard(conv, null, USER, { ...SAMPLE, title: `Dashboard ${i}` }, simulated);
+      expect(result.ok).toBe(true);
+    }
+    const extra = await publishDashboard(conv, null, USER, { ...SAMPLE, title: "Dashboard extra" }, simulated);
+    expect(extra.ok).toBe(false);
+  });
+
+  it("invalida o cache público ao apagar a dashboard", async () => {
+    const conv = await newConversation();
+    const published = await publishDashboard(conv, null, USER, { ...SAMPLE, refreshMinutes: 5 }, simulated);
+    if (!published.ok) throw new Error(published.errors.join("; "));
+    const link = await call("POST", `/api/dashboards/${published.dashboardId}/share/public`, { expiresInDays: 30 });
+    expect(link.status).toBe(200);
+    const token = String(link.body.url).split("/p/").pop();
+    const publicView = await call("GET", `/api/public/dashboards/${token}`);
+    expect(publicView.status).toBe(200);
+    expect(publicCacheSize()).toBeGreaterThan(0);
+    const deleted = await call("DELETE", `/api/dashboards/${published.dashboardId}`);
+    expect(deleted.status).toBe(200);
+    expect(publicCacheSize()).toBe(0);
+  });
+});

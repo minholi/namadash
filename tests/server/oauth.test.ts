@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { decrypt, encrypt } from "../../server/crypto";
 import { db, migrateDb } from "../../server/db";
-import { mcpClients } from "../../server/schema";
+import { mcpClients, mcpConnections } from "../../server/schema";
 import { eq } from "drizzle-orm";
 import { LEGACY_OAUTH_REDIRECT_URL, disconnectOAuth, finishOAuth, oauthIsConnected, oauthRedirectUrl } from "../../server/sources/oauth";
 
@@ -39,6 +39,19 @@ describe("OAuth", () => {
     await disconnectOAuth(url, redirect);
     const rows = await db.select().from(mcpClients).where(eq(mcpClients.redirectUrl, redirect));
     expect(rows).toHaveLength(0);
+  });
+
+  it("revoga a conexão e ignora os tokens antigos", async () => {
+    const url = "https://revoked.example.com/mcp";
+    await db.insert(mcpConnections).values({
+      sourceUrl: url,
+      data: encrypt(JSON.stringify({ tokens: { access_token: "antigo", token_type: "Bearer" } })),
+    });
+    expect(await oauthIsConnected(url)).toBe(true);
+    await disconnectOAuth(url);
+    expect(await oauthIsConnected(url)).toBe(false);
+    const [row] = await db.select().from(mcpConnections).where(eq(mcpConnections.sourceUrl, url));
+    expect(row?.revokedAt).not.toBeNull();
   });
 
   it("recusa callback com state inválido antes de falar com o provedor", async () => {

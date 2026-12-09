@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { checkComponents } from "./catalogo";
 import { assertReadOnly, getSource, paramRefsOf, placeholdersOf, type DataSource } from "./sources";
@@ -7,6 +7,11 @@ import { db } from "./db";
 import { conversations, dashboardSnapshots, dashboards, REFRESH_MINUTES, SIMULATED_SOURCE_ID, type ParamDef, type QueryDef } from "./schema";
 
 export const MAX_ROWS = 500;
+const configuredSnapshots = Number(process.env.MAX_DASHBOARD_SNAPSHOTS ?? 50);
+export const MAX_DASHBOARD_SNAPSHOTS = Number.isFinite(configuredSnapshots) && configuredSnapshots > 0 ? Math.floor(configuredSnapshots) : 50;
+const configuredDashboards = Number(process.env.MAX_DASHBOARDS_PER_CONVERSATION ?? 20);
+export const MAX_DASHBOARDS_PER_CONVERSATION =
+  Number.isFinite(configuredDashboards) && configuredDashboards > 0 ? Math.floor(configuredDashboards) : 20;
 
 // ---------- parâmetros e consultas ----------
 
@@ -207,6 +212,14 @@ export async function publishDashboard(
     interval = previous?.refreshMinutes ?? null;
   }
 
+  const [{ n: dashboardCount }] = await db
+    .select({ n: count() })
+    .from(dashboards)
+    .where(eq(dashboards.conversationId, conversationId));
+  if (Number(dashboardCount) >= MAX_DASHBOARDS_PER_CONVERSATION) {
+    return { ok: false, errors: [`Esta conversa já tem ${MAX_DASHBOARDS_PER_CONVERSATION} dashboards. Apague uma antes de publicar outra.`] };
+  }
+
   const [dash] = await db
     .insert(dashboards)
     .values({
@@ -275,6 +288,15 @@ export async function refreshDashboard(
         createdBy: userId,
       })
       .returning();
+    const versions = await tx
+      .select({ id: dashboardSnapshots.id, pinned: dashboardSnapshots.pinned })
+      .from(dashboardSnapshots)
+      .where(eq(dashboardSnapshots.dashboardId, dashboardId))
+      .orderBy(desc(dashboardSnapshots.seq));
+    const keep = new Set(versions.slice(0, MAX_DASHBOARD_SNAPSHOTS).map((version) => version.id));
+    for (const version of versions) if (version.pinned) keep.add(version.id);
+    const remove = versions.filter((version) => !keep.has(version.id)).map((version) => version.id);
+    if (remove.length) await tx.delete(dashboardSnapshots).where(inArray(dashboardSnapshots.id, remove));
     return created;
   });
 

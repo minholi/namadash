@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { call, setupDb } from "./fixtures";
+import { db } from "../../server/db";
+import { auditLog } from "../../server/schema";
+import { pruneAudit } from "../../server/audit";
 
 beforeAll(setupDb);
 
@@ -33,5 +36,18 @@ describe("auditoria", () => {
     );
     expect(entry).toMatchObject({ metadata: { reason: "credenciais" } });
     expect(JSON.stringify(audit.body)).not.toContain("errada");
+  });
+});
+
+describe("retenção de auditoria", () => {
+  it("remove registros mais antigos que a janela", async () => {
+    await db.insert(auditLog).values({
+      action: "registro-antigo",
+      method: "GET",
+      path: "/antigo",
+      createdAt: new Date(Date.now() - 100 * 86_400_000),
+    });
+    const removed = await pruneAudit(90);
+    expect(removed).toBeGreaterThan(0);
   });
 });

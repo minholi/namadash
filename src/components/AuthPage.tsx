@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BarChart3, Loader2, LockKeyhole, Mail, User } from "lucide-react";
+import { BarChart3, KeyRound, Loader2, LockKeyhole, Mail, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import type { AuthState, AuthUser } from "@/lib/types";
@@ -14,6 +14,7 @@ export function AuthPage({ state, onAuthenticated }: Props) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [setupToken, setSetupToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,7 +25,7 @@ export function AuthPage({ state, onAuthenticated }: Props) {
     try {
       await api<{ user: AuthUser }>(setup ? "/api/auth/register" : "/api/auth/login", {
         method: "POST",
-        body: JSON.stringify(setup ? { name, email, password } : { email, password }),
+        body: JSON.stringify(setup ? { name, email, password, setupToken: setupToken.trim() || undefined } : { email, password }),
       });
       onAuthenticated();
     } catch (err) {
@@ -104,6 +105,24 @@ export function AuthPage({ state, onAuthenticated }: Props) {
                 />
               </span>
             </label>
+            {setup && (
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">Token de configuração</span>
+                <span className="relative block">
+                  <KeyRound className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
+                  <input
+                    className="field pl-9"
+                    type="password"
+                    value={setupToken}
+                    onChange={(e) => setSetupToken(e.target.value)}
+                    autoComplete="off"
+                    maxLength={200}
+                    placeholder="Só se o servidor exigir (SETUP_TOKEN)"
+                  />
+                </span>
+                <span className="block text-[11px] text-muted-foreground">O administrador do servidor pode ter definido um token para criar a primeira conta.</span>
+              </label>
+            )}
           </div>
 
           {error && (

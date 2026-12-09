@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { publishCatalogDemo } from "./catalog-demo";
 import { chatIsBusy, chatTurn, stopChatTurn } from "./chat";
@@ -51,10 +52,10 @@ import {
 } from "./sources";
 import { disconnectOAuth } from "./sources/oauth";
 import { clientIp, listAudit, logAudit } from "./audit";
-import { createOrRotatePublicLink, getPublicLink, publicDashboard, revokePublicLink } from "./public-dashboards";
+import { clearPublicCache, createOrRotatePublicLink, getPublicLink, publicDashboard, revokePublicLink } from "./public-dashboards";
 import { acceptInvite, createInvite, inviteInfo } from "./invites";
-import { createRateLimit } from "./rate-limit";
-import { aiBudget, usageSummary } from "./usage";
+import { BoundedMap, createRateLimit } from "./rate-limit";
+import { reserveAiBudget, settleAiBudget, usageSummary } from "./usage";
 import type { AppEnv } from "./types";
 
 export const api = new OpenAPIHono<AppEnv>({
@@ -90,6 +91,7 @@ const RegisterInput = z
     name: z.string().trim().min(1).max(80),
     email: z.string().trim().email().max(200),
     password: z.string().min(8).max(200),
+    setupToken: z.string().trim().max(200).optional(),
   })
   .openapi("RegisterInput");
 
@@ -463,7 +465,12 @@ const PublicDashboardSchema = z
 
 const LOGIN_LIMIT = 5;
 const LOGIN_WINDOW_MS = 15 * 60_000;
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const LOGIN_IP_LIMIT = Number(process.env.LOGIN_IP_LIMIT ?? 30);
+const loginAttempts = new BoundedMap<{ count: number; resetAt: number }>(10_000, (entry) => entry.resetAt);
+const loginIpLimiter = createRateLimit({
+  limit: Number.isFinite(LOGIN_IP_LIMIT) && LOGIN_IP_LIMIT > 0 ? LOGIN_IP_LIMIT : 30,
+  windowMs: LOGIN_WINDOW_MS,
+});
 const CHAT_RATE_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 12);
 const CHAT_RATE_WINDOW_MS = Number(process.env.CHAT_RATE_WINDOW_MS ?? 60_000);
 const publicDashboardLimiter = createRateLimit({ limit: 120, windowMs: 60_000 });
@@ -472,13 +479,14 @@ const chatLimiter = createRateLimit({
   windowMs: Number.isFinite(CHAT_RATE_WINDOW_MS) && CHAT_RATE_WINDOW_MS > 0 ? CHAT_RATE_WINDOW_MS : 60_000,
 });
 
-function loginKey(c: { req: { header: (name: string) => string | undefined } }, email: string) {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || c.req.header("x-real-ip") || "local";
+function loginKey(c: Context<AppEnv>, email: string) {
+  const ip = clientIp(c) ?? "local";
   return `${ip}:${email.trim().toLowerCase()}`;
 }
 
 export function resetLoginAttemptsForTest() {
   loginAttempts.clear();
+  loginIpLimiter.reset();
 }
 
 export function resetChatRateLimitForTest() {
@@ -563,7 +571,20 @@ function sourceBase(row: SourceRow) {
   };
 }
 
-async function sourceSummary(row: SourceRow, defaultId: string | null) {
+function redactSourceUrl(value: string | null) {
+  if (!value) return value;
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
+async function sourceSummary(row: SourceRow, defaultId: string | null, includeUrl = true) {
   let connected = false;
   let error: string | undefined;
   if (!row.enabled) error = "Fonte desativada.";
@@ -578,7 +599,7 @@ async function sourceSummary(row: SourceRow, defaultId: string | null) {
   }
   return {
     ...sourceBase(row),
-    url: row.url,
+    url: includeUrl ? row.url : redactSourceUrl(row.url),
     auth: row.auth as "none" | "bearer" | "oauth",
     scopes: scopesOf(row),
     isDefault: row.id === defaultId,
@@ -590,7 +611,7 @@ async function sourceSummary(row: SourceRow, defaultId: string | null) {
 }
 
 /** Diagnóstico completo de uma fonte, com as ferramentas que ela expõe. */
-async function sourceInfo(row: SourceRow) {
+async function sourceInfo(row: SourceRow, allowProbe = false) {
   const base = {
     ...sourceBase(row),
     auth: row.auth as "none" | "bearer" | "oauth",
@@ -617,10 +638,12 @@ async function sourceInfo(row: SourceRow) {
   const tools = await source.listTools().catch(() => null);
   if (!tools) return { ...base, connected: false, error: "Não foi possível conectar à fonte de dados.", tools: [] };
   let instructions: string | undefined;
-  try {
-    instructions = (await source.probe?.())?.instructions;
-  } catch {
-    // listTools já respondeu: as instruções são um extra
+  if (allowProbe) {
+    try {
+      instructions = (await source.probe?.())?.instructions;
+    } catch {
+      // listTools já respondeu: as instruções são um extra
+    }
   }
   return {
     ...base,
@@ -741,6 +764,12 @@ api.openapi(
   }),
   async (c) => {
     const body = c.req.valid("json");
+    const ip = clientIp(c) ?? "local";
+    const ipLimit = loginIpLimiter.check(ip);
+    if (!ipLimit.ok) {
+      c.header("retry-after", String(Math.ceil(ipLimit.retryAfterMs / 1000)));
+      return c.json({ error: "Muitas tentativas deste endereço. Aguarde um instante." }, 429);
+    }
     const key = loginKey(c, body.email);
     const now = Date.now();
     const attempt = loginAttempts.get(key);
@@ -748,11 +777,11 @@ api.openapi(
       const minutes = Math.ceil((attempt.resetAt - now) / 60_000);
       return c.json({ error: `Muitas tentativas. Tente de novo em ${minutes} minuto(s).` }, 429);
     }
-    const ip = clientIp(c.req.raw.headers);
     try {
-      const user = await authenticate(body.email, body.password);
+      const authenticated = await authenticate(body.email, body.password);
+      const { credentialVersion, ...user } = authenticated;
       loginAttempts.delete(key);
-      const session = await createSession(user.id);
+      const session = await createSession(user.id, credentialVersion);
       setSessionCookie(c, session.token, session.expiresAt);
       await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.login", method: "POST", path: "/api/auth/login", status: 200, ip });
       return c.json({ user }, 200);
@@ -858,7 +887,7 @@ api.openapi(
       const user = await acceptInvite(token, body);
       const session = await createSession(user.id);
       setSessionCookie(c, session.token, session.expiresAt);
-      await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.invite_accept", method: "POST", path: c.req.path, status: 200, ip: clientIp(c.req.raw.headers) });
+      await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.invite_accept", method: "POST", path: c.req.path, status: 200, ip: clientIp(c) });
       return c.json({ user }, 200);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "Não foi possível aceitar o convite." }, 409);
@@ -993,8 +1022,8 @@ api.openapi(
     const user = currentUser(c);
     const body = c.req.valid("json");
     try {
-      await changeOwnPassword(user.id, body.currentPassword, body.newPassword);
-      const session = await createSession(user.id);
+      const version = await changeOwnPassword(user.id, body.currentPassword, body.newPassword);
+      const session = await createSession(user.id, version);
       setSessionCookie(c, session.token, session.expiresAt);
       return c.json({ ok: true }, 200);
     } catch (e) {
@@ -1058,7 +1087,7 @@ api.openapi(
   async (c) => {
     const row = await legacySourceRow();
     if (!row) return c.json({ error: "Nenhuma fonte cadastrada." }, 404);
-    return c.json(await sourceInfo(row), 200);
+    return c.json(await sourceInfo(row, currentUser(c).role === "admin"), 200);
   },
 );
 
@@ -1159,7 +1188,8 @@ api.openapi(
   async (c) => {
     const rows = await listSourceRows();
     const defaultId = await defaultSourceId().catch(() => null);
-    const items = await Promise.all(rows.map((row) => sourceSummary(row, defaultId)));
+    const includeUrl = currentUser(c).role === "admin";
+    const items = await Promise.all(rows.map((row) => sourceSummary(row, defaultId, includeUrl)));
     return c.json(items, 200);
   },
 );
@@ -1223,7 +1253,7 @@ api.openapi(
   async (c) => {
     const row = await sourceRowById(c.req.valid("param").id);
     if (!row) return c.json({ error: "Não encontrado." }, 404);
-    return c.json(await sourceInfo(row), 200);
+    return c.json(await sourceInfo(row, currentUser(c).role === "admin"), 200);
   },
 );
 
@@ -1258,6 +1288,12 @@ api.openapi(
     if (body.token !== undefined) secret.token = body.token.trim() || undefined;
     if (body.headers !== undefined) secret.headers = Object.keys(body.headers).length ? body.headers : undefined;
     if (auth === "bearer" && !secret.token) return c.json({ error: "Informe o token para a autenticação Bearer." }, 400);
+
+    const urlChanged = Boolean(body.url && body.url !== row.url);
+    const authChanged = Boolean(body.auth && body.auth !== row.auth);
+    if (row.url && (urlChanged || authChanged || body.enabled === false)) {
+      await disconnectOAuth(row.url);
+    }
 
     await db
       .update(dataSources)
@@ -1895,7 +1931,9 @@ api.openapi(
     const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
     if (conv.access !== "owner") return c.json({ error: "Só o dono pode apagar a conversa." }, 403);
+    const linkedDashboards = await db.select({ id: dashboards.id }).from(dashboards).where(eq(dashboards.conversationId, conv.id));
     await db.delete(conversations).where(eq(conversations.id, conv.id));
+    for (const linked of linkedDashboards) clearPublicCache(linked.id);
     return c.json({ ok: true }, 200);
   },
 );
@@ -1957,13 +1995,6 @@ api.openapi(
     const conv = await conversationForUser(c, user.id);
     if (!conv) return c.json({ error: "Não encontrado." }, 404);
     if (conv.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta conversa." }, 403);
-    const budget = await aiBudget();
-    if (budget.exceeded) {
-      return c.json(
-        { error: `O limite diário de uso da IA foi atingido (${budget.used.toLocaleString("pt-BR")} de ${budget.limit.toLocaleString("pt-BR")} tokens). Tente novamente amanhã ou peça ao administrador para aumentar o limite.` },
-        429,
-      );
-    }
     const rate = chatLimiter.check(`${user.id}:${conv.id}`);
     if (!rate.ok) {
       c.header("retry-after", String(Math.ceil(rate.retryAfterMs / 1000)));
@@ -1971,19 +2002,31 @@ api.openapi(
     }
     if (chatIsBusy(conv.id)) return c.json({ error: "Já existe uma resposta em andamento nesta conversa. Pare a geração atual antes de enviar outra mensagem." }, 409);
     const body = c.req.valid("json");
+    const admission = process.env.OPENAI_API_KEY ? await reserveAiBudget() : ({ ok: true, reservation: null } as const);
+    if (!admission.ok) {
+      return c.json(
+        { error: `O limite diário de uso da IA foi atingido (${admission.budget.used.toLocaleString("pt-BR")} de ${admission.budget.limit.toLocaleString("pt-BR")} tokens). Tente novamente amanhã ou peça ao administrador para aumentar o limite.` },
+        429,
+      );
+    }
     const signal = c.req.raw.signal;
     return streamSSE(c, async (stream) => {
       let queue: Promise<unknown> = Promise.resolve();
-      await chatTurn(
-        conv.id,
-        user.id,
-        body.text,
-        (event) => {
-          queue = queue.then(() => stream.writeSSE({ event: event.type, data: JSON.stringify(event) })).catch(() => undefined);
-        },
-        signal,
-      );
-      await queue;
+      try {
+        await chatTurn(
+          conv.id,
+          user.id,
+          body.text,
+          (event) => {
+            queue = queue.then(() => stream.writeSSE({ event: event.type, data: JSON.stringify(event) })).catch(() => undefined);
+          },
+          signal,
+          admission.reservation,
+        );
+      } finally {
+        if (admission.reservation) settleAiBudget(admission.reservation.id);
+        await queue;
+      }
     });
   },
 );
@@ -2052,7 +2095,7 @@ api.openapi(
   }),
   async (c) => {
     const { token } = c.req.valid("param");
-    const ip = clientIp(c.req.raw.headers) ?? "local";
+    const ip = clientIp(c) ?? "local";
     const limit = publicDashboardLimiter.check(`${ip}:${token.slice(0, 16)}`);
     if (!limit.ok) return c.json({ error: "Muitas leituras deste link. Aguarde um instante." }, 429);
     const data = await publicDashboard(token);
@@ -2338,6 +2381,7 @@ api.openapi(
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
     if (dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
     await db.delete(dashboards).where(eq(dashboards.id, dash.id));
+    clearPublicCache(dash.id);
     await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, dash.conversationId));
     return c.json({ ok: true }, 200);
   },

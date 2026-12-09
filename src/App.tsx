@@ -116,9 +116,11 @@ export default function App() {
     setConv(null);
     setMessages([]);
     setDashboardId(null);
+    setShareOpen(false);
+    setPasswordOpen(false);
     setTab("chat");
     if (activeId) void loadConversation(activeId);
-  }, [activeId, loadConversation]);
+  }, [activeId, loadConversation, user?.id]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
@@ -66,11 +66,25 @@ export async function countUsers(): Promise<number> {
   return rows.length;
 }
 
-export async function registerFirstUser(input: { name: string; email: string; password: string }): Promise<AuthUser> {
-  if ((await countUsers()) > 0) throw new Error("Já existe uma conta. Faça login.");
+function setupTokenMatches(input: string | undefined, expected: string): boolean {
+  if (!input) return false;
+  const actual = createHash("sha256").update(input).digest();
+  const wanted = createHash("sha256").update(expected).digest();
+  return actual.length === wanted.length && timingSafeEqual(actual, wanted);
+}
+
+export async function registerFirstUser(input: { name: string; email: string; password: string; setupToken?: string }): Promise<AuthUser> {
+  const expectedSetupToken = process.env.SETUP_TOKEN;
+  if (expectedSetupToken && !setupTokenMatches(input.setupToken, expectedSetupToken)) {
+    throw new Error("Token de configuração inválido.");
+  }
   const email = normalizeEmail(input.email);
   const passwordHash = await hashPassword(input.password);
   return db.transaction(async (tx) => {
+    // Serializa a criação do primeiro admin mesmo com várias conexões concorrentes.
+    await tx.execute(sql`select pg_advisory_xact_lock(734201)`);
+    const [existing] = await tx.select({ id: users.id }).from(users).limit(1);
+    if (existing) throw new Error("Já existe uma conta. Faça login.");
     const [user] = await tx
       .insert(users)
       .values({ email, name: input.name.trim(), passwordHash, role: "admin" satisfies UserRole })
@@ -116,50 +130,69 @@ export async function createUserByAdmin(input: {
   return { id: row.id, name: row.name, email: row.email, role: row.role as UserRole };
 }
 
-async function deleteSessionsForUser(userId: string) {
-  await db.delete(sessions).where(eq(sessions.userId, userId));
-}
-
 export async function resetUserPassword(userId: string, password: string): Promise<boolean> {
-  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId));
-  if (!row) return false;
-  await db.update(users).set({ passwordHash: await hashPassword(password), updatedAt: new Date() }).where(eq(users.id, userId));
-  await deleteSessionsForUser(userId);
-  return true;
+  const passwordHash = await hashPassword(password);
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(users)
+      .set({ passwordHash, updatedAt: new Date(), credentialVersion: sql`${users.credentialVersion} + 1` })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id });
+    if (!row) return false;
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    return true;
+  });
 }
 
-export async function changeOwnPassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+export async function changeOwnPassword(userId: string, currentPassword: string, newPassword: string): Promise<number> {
   const [row] = await db.select().from(users).where(eq(users.id, userId));
   if (!row) throw new Error("Conta não encontrada.");
   if (!(await verifyPassword(currentPassword, row.passwordHash))) throw new Error("A senha atual está incorreta.");
-  await db.update(users).set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() }).where(eq(users.id, userId));
-  await deleteSessionsForUser(userId);
+  const passwordHash = await hashPassword(newPassword);
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(users)
+      .set({ passwordHash, updatedAt: new Date(), credentialVersion: sql`${users.credentialVersion} + 1` })
+      .where(eq(users.id, userId))
+      .returning({ version: users.credentialVersion });
+    if (!updated) throw new Error("Conta não encontrada.");
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    return updated.version;
+  });
 }
 
-export async function authenticate(email: string, password: string): Promise<AuthUser> {
+export type AuthenticatedUser = AuthUser & { credentialVersion: number };
+
+export async function authenticate(email: string, password: string): Promise<AuthenticatedUser> {
   const [row] = await db.select().from(users).where(eq(users.email, normalizeEmail(email)));
   if (!row || !(await verifyPassword(password, row.passwordHash))) {
     throw new Error("E-mail ou senha incorretos.");
   }
-  return { id: row.id, name: row.name, email: row.email, role: row.role as UserRole };
+  return { id: row.id, name: row.name, email: row.email, role: row.role as UserRole, credentialVersion: row.credentialVersion };
 }
 
-export async function createSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
+export async function createSession(userId: string, credentialVersion?: number): Promise<{ token: string; expiresAt: Date }> {
+  let version = credentialVersion;
+  if (version === undefined) {
+    const [row] = await db.select({ version: users.credentialVersion }).from(users).where(eq(users.id, userId));
+    if (!row) throw new Error("Conta não encontrada.");
+    version = row.version;
+  }
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await db.insert(sessions).values({ tokenHash: hashToken(token), userId, expiresAt });
+  await db.insert(sessions).values({ tokenHash: hashToken(token), userId, expiresAt, credentialVersion: version });
   return { token, expiresAt };
 }
 
 export async function getSessionUser(token: string | undefined): Promise<AuthUser | null> {
   if (!token) return null;
   const [row] = await db
-    .select({ user: users, expiresAt: sessions.expiresAt })
+    .select({ user: users, expiresAt: sessions.expiresAt, sessionVersion: sessions.credentialVersion })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
     .where(eq(sessions.tokenHash, hashToken(token)));
   if (!row) return null;
-  if (row.expiresAt.getTime() <= Date.now()) {
+  if (row.expiresAt.getTime() <= Date.now() || row.sessionVersion !== row.user.credentialVersion) {
     await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
     return null;
   }

@@ -21,6 +21,9 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false } },
 });
 
+// Um 401 encerra a identidade: nada do usuário anterior pode sobreviver no cache.
+window.addEventListener("namadash:unauthorized", () => queryClient.clear());
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

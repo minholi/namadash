@@ -57,7 +57,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Abra `http://localhost:8080`. O primeiro acesso cria a conta de administrador.
+Abra `http://localhost:8080`. O primeiro acesso cria a conta de administrador. Em produção, defina `SETUP_TOKEN` antes de expor a instância e informe o mesmo token na tela de primeiro acesso; a criação é serializada para não permitir dois administradores concorrentes.
 
 - `APP_URL` define o `PUBLIC_URL` dentro do container e precisa ser a URL que o navegador usa (especialmente para o callback OAuth do Metabase).
 - `docker compose logs -f app` acompanha os logs; o healthcheck usa `/api/health`.
@@ -186,8 +186,11 @@ Cada resposta tem um orçamento de etapas de ferramentas (`CHAT_MAX_STEPS`, padr
 
 ## Controle, custos e limites
 
+- **Proteção de borda:** o corpo de `/api` é limitado a 16 KiB nas rotas de autenticação/convite e 512 KiB nas demais. `X-Forwarded-For`/`X-Real-IP` só são confiados com `TRUST_PROXY=1` (`TRUST_PROXY_HOPS` ajusta a cadeia); sem isso vale o IP do socket. Tokens de convite e de link público são redigidos dos logs e da auditoria.
+- **Versões e dashboards:** cada dashboard mantém no máximo 50 versões (as pinadas são preservadas) e cada conversa no máximo 20 dashboards; ajuste com `MAX_DASHBOARD_SNAPSHOTS` e `MAX_DASHBOARDS_PER_CONVERSATION`.
 - **Parar geração:** enquanto a IA trabalha, o botão de enviar vira um botão de parar. A resposta parcial fica salva com um aviso e pode ser continuada.
 - **Timeout de turno:** `CHAT_TURN_TIMEOUT_MS` (padrão 15 min) encerra análises presas.
+- **Uso da IA:** a admissão reserva uma estimativa de tokens (`AI_TURN_RESERVATION_TOKENS`, padrão 20 mil) antes do turno; turnos abortados/desconhecidos consomem a reserva para não burlar o teto.
 - **Uso da IA:** o admin vê execuções, tokens, latência, erros e as conversas que mais consumiram em **Usuários → Uso da IA**.
 - **Teto diário:** `AI_DAILY_TOKEN_LIMIT` bloqueia novas mensagens quando o total do dia é atingido.
 - **Frequência:** `CHAT_RATE_LIMIT` e `CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa.

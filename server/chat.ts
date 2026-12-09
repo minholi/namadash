@@ -9,6 +9,7 @@ import { publishDashboard } from "./dashboards";
 import { db } from "./db";
 import { logger } from "./logger";
 import { aiRuns, conversations, dashboards, messages } from "./schema";
+import { settleAiBudget, type Reservation } from "./usage";
 
 // Chave e modelo vêm do ambiente. Sem chave, o app roda em modo demonstração.
 const MODEL = process.env.OPENAI_MODEL ?? "gpt-6-luna";
@@ -344,7 +345,14 @@ async function runTool(
 }
 
 /** Um turno do chat: grava a mensagem da pessoa, deixa a IA trabalhar (com ferramentas) e grava a resposta. */
-export async function chatTurn(conversationId: string, userId: string, userText: string, emit: Emit, requestSignal?: AbortSignal) {
+export async function chatTurn(
+  conversationId: string,
+  userId: string,
+  userText: string,
+  emit: Emit,
+  requestSignal?: AbortSignal,
+  reservation?: Reservation | null,
+) {
   if (activeTurns.has(conversationId)) throw new ChatBusyError();
   const turn: ActiveTurn = { controller: new AbortController(), startedAt: Date.now() };
   activeTurns.set(conversationId, turn);
@@ -544,7 +552,8 @@ export async function chatTurn(conversationId: string, userId: string, userText:
             model: MODEL,
             promptTokens: promptTokens || null,
             completionTokens: completionTokens || null,
-            totalTokens: totalTokens || null,
+            // Turno abortado/desconhecido consome a reserva pessimista, para não burlar o teto.
+            totalTokens: totalTokens || reservation?.tokens || null,
             latencyMs: Date.now() - turn.startedAt,
             toolCalls,
             error: runError ? runError.slice(0, 500) : null,
@@ -553,6 +562,7 @@ export async function chatTurn(conversationId: string, userId: string, userText:
           logger.error({ conversationId, message: e instanceof Error ? e.message : String(e) }, "falha ao registrar ai_run");
         }
       }
+      if (reservation) settleAiBudget(reservation.id);
       emit({ type: "done", demo: demoMode });
     }
   } finally {

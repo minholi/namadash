@@ -24,8 +24,8 @@ export function DashboardShareDialog({ dashboardId, title, onClose }: { dashboar
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
-  const link = publicLink === undefined ? state.data?.public ?? null : publicLink;
-  const people = users ?? state.data?.users ?? [];
+  const link = state.error ? null : publicLink === undefined ? state.data?.public ?? null : publicLink;
+  const people = state.error && users === null ? [] : users ?? state.data?.users ?? [];
   const dashboardUrl = `${window.location.origin}/d/${dashboardId}`;
 
   async function copy(value: string, key: string) {

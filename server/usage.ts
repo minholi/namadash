@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { asc, eq, gte } from "drizzle-orm";
 import { db } from "./db";
 import { aiRuns, conversations } from "./schema";
@@ -18,14 +19,49 @@ function startOfToday(): Date {
 }
 
 export type AiBudget = { limit: number; used: number; remaining: number; exceeded: boolean };
+export type Reservation = { id: string; tokens: number };
 
-/** Uso de tokens desde a meia-noite local e o teto configurado em AI_DAILY_TOKEN_LIMIT. */
+function turnReservationTokens(): number {
+  return positiveInt(process.env.AI_TURN_RESERVATION_TOKENS, 20_000);
+}
+
+const reservations = new Map<string, Reservation>();
+let admissionQueue: Promise<unknown> = Promise.resolve();
+
+const reservedTokens = () => [...reservations.values()].reduce((sum, reservation) => sum + reservation.tokens, 0);
+
+/** Uso de tokens desde a meia-noite local (commitado + reservado) e o teto diário. */
 export async function aiBudget(): Promise<AiBudget> {
   const limit = dailyTokenLimit();
   if (!limit) return { limit: 0, used: 0, remaining: 0, exceeded: false };
   const rows = await db.select({ tokens: aiRuns.totalTokens }).from(aiRuns).where(gte(aiRuns.createdAt, startOfToday()));
-  const used = rows.reduce((sum, row) => sum + (row.tokens ?? 0), 0);
+  const committed = rows.reduce((sum, row) => sum + (row.tokens ?? 0), 0);
+  const used = committed + reservedTokens();
   return { limit, used, remaining: Math.max(0, limit - used), exceeded: used >= limit };
+}
+
+export type AiAdmission = { ok: true; reservation: Reservation | null } | { ok: false; budget: AiBudget };
+
+/** Reserva parte do teto antes do turno; a fila serializa as admissões concorrentes. */
+export async function reserveAiBudget(): Promise<AiAdmission> {
+  const task = admissionQueue.then(async (): Promise<AiAdmission> => {
+    const budget = await aiBudget();
+    if (!budget.limit) return { ok: true, reservation: null };
+    const tokens = Math.min(turnReservationTokens(), Math.max(0, budget.limit - budget.used));
+    if (tokens <= 0) return { ok: false, budget };
+    const reservation = { id: randomUUID(), tokens };
+    reservations.set(reservation.id, reservation);
+    return { ok: true, reservation };
+  });
+  admissionQueue = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  return task;
+}
+
+export function settleAiBudget(reservationId: string) {
+  reservations.delete(reservationId);
 }
 
 type DayUsage = { date: string; runs: number; tokens: number; errors: number; latencyMs: number };

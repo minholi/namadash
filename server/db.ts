@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { logger } from "./logger";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleLite } from "drizzle-orm/pglite";
 import { migrate as migrateLite } from "drizzle-orm/pglite/migrator";
@@ -15,8 +16,24 @@ const migrationsFolder = "./drizzle";
 /** Fecha o cliente do banco no encerramento; sem isso o PGlite pode ser morto no meio de uma escrita. */
 let closeFn: (() => Promise<void>) | null = null;
 
+function warnIfPlaintextDatabase(connection: string) {
+  try {
+    const parsed = new URL(connection);
+    const local = ["localhost", "127.0.0.1", "::1", "db"].includes(parsed.hostname);
+    if (!local && !parsed.searchParams.has("sslmode") && process.env.DATABASE_SSL !== "require") {
+      logger.warn(
+        { host: parsed.hostname },
+        "DATABASE_URL remota sem sslmode; configure sslmode=require ou verify-full para criptografar a conexão",
+      );
+    }
+  } catch {
+    // URL inválida: o postgres.js devolve o erro de conexão.
+  }
+}
+
 function connect() {
   if (url) {
+    warnIfPlaintextDatabase(url);
     const client = postgres(url, { max: 5, idle_timeout: 120 });
     closeFn = () => client.end({ timeout: 5 });
     return drizzlePg(client, { schema });

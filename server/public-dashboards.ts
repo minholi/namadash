@@ -77,8 +77,26 @@ type CachedSnapshot = {
   createdAt: Date;
 };
 
+const MAX_PUBLIC_CACHE = 50;
 const publicCache = new Map<string, { snapshot: CachedSnapshot; fetchedAt: number }>();
 const inflight = new Map<string, Promise<CachedSnapshot>>();
+
+function cachePut(dashboardId: string, value: { snapshot: CachedSnapshot; fetchedAt: number }) {
+  if (!publicCache.has(dashboardId) && publicCache.size >= MAX_PUBLIC_CACHE) {
+    const oldest = publicCache.keys().next().value;
+    if (oldest !== undefined) publicCache.delete(oldest);
+  }
+  publicCache.set(dashboardId, value);
+}
+
+/** Invalida o cache público ao apagar uma dashboard ou conversa. */
+export function clearPublicCache(dashboardId: string) {
+  publicCache.delete(dashboardId);
+}
+
+export function publicCacheSize() {
+  return publicCache.size;
+}
 
 function stripActions(components: unknown[]): unknown[] {
   type C = Record<string, unknown> & { id?: string; component?: string; children?: unknown[] };
@@ -124,7 +142,7 @@ async function refreshedSnapshot(dashboardId: string, userId: string, params: Re
         errors: snapshot.errors,
         createdAt: snapshot.createdAt,
       };
-      publicCache.set(dashboardId, { snapshot: value, fetchedAt: Date.now() });
+      cachePut(dashboardId, { snapshot: value, fetchedAt: Date.now() });
       return value;
     })
     .finally(() => inflight.delete(dashboardId));

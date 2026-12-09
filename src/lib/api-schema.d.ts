@@ -3605,6 +3605,7 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+            setupToken?: string;
         };
         LoginInput: {
             /** Format: email */

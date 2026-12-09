@@ -202,7 +202,7 @@ export function createMcpSource(config: McpSourceConfig): DataSource {
       if (config.auth === "bearer" && !config.token) {
         throw new NotConnectedError("MCP_AUTH=bearer exige MCP_TOKEN.");
       }
-      const oauth = config.auth === "oauth" ? createOAuthTransport(config.url, config.redirectUrl ?? LEGACY_OAUTH_REDIRECT_URL, config.scope) : null;
+      const oauth = config.auth === "oauth" ? createOAuthTransport(config.url, config.redirectUrl ?? LEGACY_OAUTH_REDIRECT_URL, config.scope, headers) : null;
       const transport =
         oauth?.transport ??
         new StreamableHTTPClientTransport(new URL(config.url), {

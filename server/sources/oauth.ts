@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { auth, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -21,6 +21,8 @@ export const METABASE_SCOPES = process.env.MCP_SCOPES ?? "agent:content:read age
 
 type Saved = {
   tokens?: OAuthTokens;
+  /** Versão da linha no banco (não é gravada no JSON). */
+  generation?: number;
   /** Compatibilidade com o formato antigo de um único login pendente. */
   verifier?: string;
   state?: string;
@@ -30,21 +32,39 @@ type Saved = {
 
 async function load(sourceUrl: string): Promise<Saved> {
   const [row] = await db.select().from(mcpConnections).where(eq(mcpConnections.sourceUrl, sourceUrl));
-  if (!row) return {};
+  if (!row || row.revokedAt) return {};
   try {
-    return JSON.parse(decrypt(row.data)) as Saved;
+    const parsed = JSON.parse(decrypt(row.data)) as Saved;
+    return { ...parsed, generation: row.generation };
   } catch {
     return {}; // chave trocada ou dado ilegível: trata como não conectado
   }
 }
 
 async function save(sourceUrl: string, change: Partial<Saved>) {
-  const next = { ...(await load(sourceUrl)), ...change };
-  const data = encrypt(JSON.stringify(next));
+  const current = await load(sourceUrl);
+  const generation = current.generation ?? 0;
+  const { generation: _generation, ...rest } = current;
+  const data = encrypt(JSON.stringify({ ...rest, ...change }));
   await db
     .insert(mcpConnections)
-    .values({ sourceUrl, data })
-    .onConflictDoUpdate({ target: mcpConnections.sourceUrl, set: { data, updatedAt: new Date() } });
+    .values({ sourceUrl, data, generation })
+    .onConflictDoUpdate({
+      target: mcpConnections.sourceUrl,
+      set: { data, updatedAt: new Date() },
+      setWhere: eq(mcpConnections.generation, generation),
+    });
+}
+
+/** Inicia um novo consentimento: limpa o tombstone e incrementa a geração. */
+async function beginOAuth(sourceUrl: string) {
+  await db
+    .insert(mcpConnections)
+    .values({ sourceUrl, data: encrypt("{}"), generation: 1, revokedAt: null })
+    .onConflictDoUpdate({
+      target: mcpConnections.sourceUrl,
+      set: { data: encrypt("{}"), generation: sql`${mcpConnections.generation} + 1`, revokedAt: null, updatedAt: new Date() },
+    });
 }
 
 class SourceProvider implements OAuthClientProvider {
@@ -150,6 +170,7 @@ class SourceProvider implements OAuthClientProvider {
 
 /** Inicia o consentimento e devolve a URL para a qual o navegador deve ir. */
 export async function startOAuth(sourceUrl: string, redirectUrl: string, scope = METABASE_SCOPES): Promise<string> {
+  await beginOAuth(sourceUrl);
   const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
   let result: Awaited<ReturnType<typeof auth>>;
   try {
@@ -183,11 +204,17 @@ export async function finishOAuth(sourceUrl: string, redirectUrl: string, code: 
 }
 
 /** Transporte HTTP já com o provedor OAuth que lê/renova os tokens guardados. */
-export function createOAuthTransport(sourceUrl: string, redirectUrl: string, scope = METABASE_SCOPES) {
+export function createOAuthTransport(
+  sourceUrl: string,
+  redirectUrl: string,
+  scope = METABASE_SCOPES,
+  headers?: Record<string, string>,
+) {
   const provider = new SourceProvider(sourceUrl, redirectUrl, scope);
+  const requestInit = headers && Object.keys(headers).length ? { headers } : undefined;
   return {
     provider,
-    transport: new StreamableHTTPClientTransport(new URL(sourceUrl), { authProvider: provider }),
+    transport: new StreamableHTTPClientTransport(new URL(sourceUrl), { authProvider: provider, ...(requestInit ? { requestInit } : {}) }),
   };
 }
 
@@ -196,7 +223,10 @@ export async function oauthIsConnected(sourceUrl: string): Promise<boolean> {
 }
 
 export async function disconnectOAuth(sourceUrl: string, redirectUrl?: string): Promise<void> {
-  await db.delete(mcpConnections).where(eq(mcpConnections.sourceUrl, sourceUrl));
+  await db
+    .update(mcpConnections)
+    .set({ revokedAt: new Date(), generation: sql`${mcpConnections.generation} + 1`, data: encrypt("{}"), updatedAt: new Date() })
+    .where(eq(mcpConnections.sourceUrl, sourceUrl));
   if (redirectUrl) await forgetOAuthClient(redirectUrl);
 }
 

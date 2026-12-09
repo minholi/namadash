@@ -64,6 +64,10 @@ select
   round((150000 + abs(hashtext('real' || m::text || r)) % 320000)::numeric, 2) as realizado
 from generate_series(date '2024-01-01', date_trunc('month', current_date)::date, interval '1 month') m,
      unnest(array['Norte','Sul','Centro','Digital']) r;
+
+create role demo_reader;
+grant usage on schema demo to demo_reader;
+grant select on all tables in schema demo to demo_reader;
 `;
 
 const TOOLS: ToolInfo[] = [
@@ -96,6 +100,8 @@ function open(): Promise<PGlite> {
   ready ??= (async () => {
     const lite = new PGlite();
     await lite.exec(SEED);
+    // A partir daqui a conexão só enxerga SELECT nas tabelas de demonstração.
+    await lite.exec("set role demo_reader; set statement_timeout = '5000'");
     return lite;
   })();
   return ready;

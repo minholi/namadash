@@ -148,13 +148,13 @@ type QueryDef = {
 
 - `users`: e-mail único (normalizado), nome, hash `scrypt` e papel (`admin`/`member`).
 - `sessions`: hash SHA-256 do token, usuário, expiração. O token bruto só existe no cookie `namadash_session` (HttpOnly, SameSite=Lax, Secure em produção/HTTPS).
-- O primeiro `POST /api/auth/register` só funciona sem usuários; cria um `admin` e migra `ownerId`/`createdBy` de `local` para o novo id.
+- O primeiro `POST /api/auth/register` só funciona sem usuários; cria um `admin` e migra `ownerId`/`createdBy` de `local` para o novo id. A criação é serializada com advisory lock e, se `SETUP_TOKEN` estiver definido, exige esse token. Sessões guardam `credential_version`; trocar/resetar a senha incrementa a versão e invalida sessões antigas.
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` (público, devolve `user` e `hasUsers`).
 - Rotas públicas: health, config, docs/OpenAPI, auth e callbacks OAuth. As demais exigem sessão.
 - `admin` gerencia fontes, dicionários e usuários; `member` lê fontes, usa o chat e cria conversas.
 - `conversation_shares` guarda acesso `view`/`edit` por conversa e usuário. O dono (`conversations.ownerId`) é o único que exclui a conversa e gerencia compartilhamentos; `edit` participa do chat e altera dashboards; `view` só lê e gera prévias.
 - `GET/POST /api/users` e `POST /api/users/:id/password` são exclusivos de admin. `POST /api/auth/password` troca a própria senha e renova a sessão atual.
-- Login com 5 falhas em 15 minutos responde 429 (limite em memória por IP + e-mail).
+- Login com 5 falhas em 15 minutos responde 429 (limite em memória por IP + e-mail). O IP vem do socket; `X-Forwarded-For`/`X-Real-IP` só são confiados com `TRUST_PROXY=1` (`TRUST_PROXY_HOPS` ajusta a cadeia). O corpo de `/api` tem limite de 16 KiB nas rotas de auth/convite e 512 KiB nas demais. Além do limite por e-mail, há um teto global por IP (`LOGIN_IP_LIMIT`, padrão 30/15 min) e a auditoria é limpa após `AUDIT_RETENTION_DAYS` (padrão 90 dias); os limitadores em memória têm máximo de chaves e removem expirados. Cada dashboard guarda no máximo `MAX_DASHBOARD_SNAPSHOTS` versões (padrão 50, preservando pinadas) e cada conversa no máximo `MAX_DASHBOARDS_PER_CONVERSATION` dashboards (padrão 20).
 - Testes usam `AUTH_TEST_BYPASS=1` no Vitest para não repetir login em toda suíte; testes de auth desligam o bypass.
 - Criação de usuários é feita pelo admin com senha temporária; não há convite por e-mail. Reset de senha, rate limit e compartilhamento de conversas já existem. Ainda faltam tokens MCP por pessoa e auditoria.
 
@@ -218,7 +218,7 @@ Regras:
 
 **Controle de execução:** `chatTurn` mantém um `AbortController` por conversa em memória. `POST /api/conversations/{id}/stop` aciona o botão "Parar" do chat, aborta a chamada atual da OpenAI e salva a resposta parcial com um aviso. O mesmo controlador combina o sinal da requisição, o botão e um timeout de turno (`CHAT_TURN_TIMEOUT_MS`, padrão 15 min). Uma segunda mensagem na mesma conversa recebe 409 enquanto a anterior estiver ativa.
 
-**Custos e limites:** cada turno grava `ai_runs` (modelo, tokens, latência, ferramentas e erro). `AI_DAILY_TOKEN_LIMIT` bloqueia novas mensagens com 429 ao atingir o teto; `CHAT_RATE_LIMIT`/`CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa. O admin vê o resumo em **Usuários → Uso da IA** (`GET /api/admin/usage?days=7`). O limite é em memória por processo; um cluster exigiria store compartilhado.
+**Custos e limites:** cada turno grava `ai_runs` (modelo, tokens, latência, ferramentas e erro). `AI_DAILY_TOKEN_LIMIT` bloqueia novas mensagens com 429 ao atingir o teto (a admissão reserva tokens antes do turno; turnos abortados consomem a reserva, para não burlar o teto); `CHAT_RATE_LIMIT`/`CHAT_RATE_WINDOW_MS` limitam mensagens por usuário/conversa. O admin vê o resumo em **Usuários → Uso da IA** (`GET /api/admin/usage?days=7`). O limite é em memória por processo; um cluster exigiria store compartilhado.
 
 **MCP:** chamadas têm timeout (`MCP_CALL_TIMEOUT_MS`, padrão 30 s), conexão/descoberta têm `MCP_CONNECT_TIMEOUT_MS` (15 s) e respostas acima de `MCP_MAX_RESULT_CHARS` (1,5 MB) são recusadas com mensagem para reduzir o recorte. O sinal de cancelamento do chat é repassado às ferramentas MCP.
 

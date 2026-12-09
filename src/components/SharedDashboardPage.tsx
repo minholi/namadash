@@ -66,7 +66,7 @@ export function SharedDashboardPage() {
     };
   }, [dashboard.data, id, snapshot]);
 
-  const data = dashboard.data;
+  const data = dashboard.error ? undefined : dashboard.data;
   const current = snapshot ?? data?.snapshot ?? null;
 
   return (

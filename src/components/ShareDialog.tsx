@@ -20,6 +20,7 @@ export function ShareDialog({ conversationId, onClose }: { conversationId: strin
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["shares", conversationId] });
+  const visibleShares = shares.error ? undefined : shares.data;
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -111,10 +112,10 @@ export function ShareDialog({ conversationId, onClose }: { conversationId: strin
 
           {shares.isLoading && <p className="text-sm text-muted-foreground">Carregando acessos…</p>}
           {shares.error && <p className="text-sm text-primary">{(shares.error as Error).message}</p>}
-          {shares.data?.length === 0 && <p className="text-sm text-muted-foreground">Só o dono tem acesso por enquanto.</p>}
-          {shares.data && shares.data.length > 0 && (
+          {visibleShares?.length === 0 && <p className="text-sm text-muted-foreground">Só o dono tem acesso por enquanto.</p>}
+          {visibleShares && visibleShares.length > 0 && (
             <ul className="divide-y divide-border rounded-xl border border-border">
-              {shares.data.map((share) => (
+              {visibleShares.map((share) => (
                 <li key={share.user.id} className="flex flex-wrap items-center gap-3 p-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{share.user.name}</p>

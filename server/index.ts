@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "./app";
+import { pruneAudit } from "./audit";
 import { closeDb, migrateDb } from "./db";
 import { healthState } from "./health";
 import { logger } from "./logger";
@@ -32,6 +33,23 @@ if (production) {
 
 await migrateDb();
 await bootstrapSources();
+
+const auditRetentionDays = Number(process.env.AUDIT_RETENTION_DAYS ?? 90);
+if (Number.isFinite(auditRetentionDays) && auditRetentionDays > 0) {
+  try {
+    const removed = await pruneAudit(auditRetentionDays);
+    if (removed > 0) logger.info({ removed, auditRetentionDays }, "auditoria antiga removida");
+  } catch (e) {
+    logger.warn({ message: e instanceof Error ? e.message : String(e) }, "falha ao limpar auditoria");
+  }
+  const auditSweep = setInterval(() => {
+    void pruneAudit(auditRetentionDays).catch((e) => {
+      logger.warn({ message: e instanceof Error ? e.message : String(e) }, "falha ao limpar auditoria");
+    });
+  }, 86_400_000);
+  auditSweep.unref();
+}
+
 const server = serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, () => {
   logger.info({ port }, "servidor ouvindo");
 });

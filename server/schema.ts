@@ -35,6 +35,8 @@ export const users = pgTable(
     name: text("name").notNull(),
     passwordHash: text("password_hash").notNull(),
     role: text("role").notNull().default("member"),
+    /** Incrementada a cada troca/reset de senha; sessões antigas deixam de valer. */
+    credentialVersion: integer("credential_version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -50,6 +52,8 @@ export const sessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** Versão da credencial usada para criar a sessão; comparada no lookup. */
+    credentialVersion: integer("credential_version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
@@ -246,6 +250,9 @@ export const dataDictionaries = pgTable(
 export const mcpConnections = pgTable("mcp_connections", {
   sourceUrl: text("source_url").primaryKey(),
   data: text("data").notNull(),
+  /** Incrementada no disconnect/reconexão para rejeitar saves atrasados. */
+  generation: integer("generation").notNull().default(0),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
