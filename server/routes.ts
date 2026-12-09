@@ -467,9 +467,14 @@ const LOGIN_LIMIT = 5;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_IP_LIMIT = Number(process.env.LOGIN_IP_LIMIT ?? 30);
 const loginAttempts = new BoundedMap<{ count: number; resetAt: number }>(10_000, (entry) => entry.resetAt);
-const loginIpLimiter = createRateLimit({
-  limit: Number.isFinite(LOGIN_IP_LIMIT) && LOGIN_IP_LIMIT > 0 ? LOGIN_IP_LIMIT : 30,
-  windowMs: LOGIN_WINDOW_MS,
+const loginIpAttempts = new BoundedMap<{ count: number; resetAt: number }>(10_000, (entry) => entry.resetAt);
+const loginIpLimit = Number.isFinite(LOGIN_IP_LIMIT) && LOGIN_IP_LIMIT > 0 ? Math.floor(LOGIN_IP_LIMIT) : 30;
+const dashboardRefreshLimiter = createRateLimit({
+  limit: (() => {
+    const value = Number(process.env.DASHBOARD_REFRESH_LIMIT ?? 30);
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 30;
+  })(),
+  windowMs: 60_000,
 });
 const CHAT_RATE_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 12);
 const CHAT_RATE_WINDOW_MS = Number(process.env.CHAT_RATE_WINDOW_MS ?? 60_000);
@@ -486,7 +491,7 @@ function loginKey(c: Context<AppEnv>, email: string) {
 
 export function resetLoginAttemptsForTest() {
   loginAttempts.clear();
-  loginIpLimiter.reset();
+  loginIpAttempts.clear();
 }
 
 export function resetChatRateLimitForTest() {
@@ -765,13 +770,13 @@ api.openapi(
   async (c) => {
     const body = c.req.valid("json");
     const ip = clientIp(c) ?? "local";
-    const ipLimit = loginIpLimiter.check(ip);
-    if (!ipLimit.ok) {
-      c.header("retry-after", String(Math.ceil(ipLimit.retryAfterMs / 1000)));
+    const now = Date.now();
+    const ipAttempt = loginIpAttempts.get(ip);
+    if (ipAttempt && ipAttempt.resetAt > now && ipAttempt.count >= loginIpLimit) {
+      c.header("retry-after", String(Math.ceil((ipAttempt.resetAt - now) / 1000)));
       return c.json({ error: "Muitas tentativas deste endereço. Aguarde um instante." }, 429);
     }
     const key = loginKey(c, body.email);
-    const now = Date.now();
     const attempt = loginAttempts.get(key);
     if (attempt && attempt.resetAt > now && attempt.count >= LOGIN_LIMIT) {
       const minutes = Math.ceil((attempt.resetAt - now) / 60_000);
@@ -781,6 +786,7 @@ api.openapi(
       const authenticated = await authenticate(body.email, body.password);
       const { credentialVersion, ...user } = authenticated;
       loginAttempts.delete(key);
+      loginIpAttempts.delete(ip);
       const session = await createSession(user.id, credentialVersion);
       setSessionCookie(c, session.token, session.expiresAt);
       await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.login", method: "POST", path: "/api/auth/login", status: 200, ip });
@@ -790,6 +796,11 @@ api.openapi(
       loginAttempts.set(key, {
         count: current && current.resetAt > now ? current.count + 1 : 1,
         resetAt: current && current.resetAt > now ? current.resetAt : now + LOGIN_WINDOW_MS,
+      });
+      const currentIp = loginIpAttempts.get(ip);
+      loginIpAttempts.set(ip, {
+        count: currentIp && currentIp.resetAt > now ? currentIp.count + 1 : 1,
+        resetAt: currentIp && currentIp.resetAt > now ? currentIp.resetAt : now + LOGIN_WINDOW_MS,
       });
       await logAudit({
         actorEmail: body.email.trim().toLowerCase(),
@@ -2312,6 +2323,7 @@ api.openapi(
           },
         },
       },
+      429: { description: "Muitas atualizações.", content: { "application/json": { schema: ErrorSchema } } },
       ...forbidden, ...paramsError,
     },
   }),
@@ -2322,6 +2334,11 @@ api.openapi(
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
     const body = c.req.valid("json");
     if (body.save && dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
+    const refreshLimit = dashboardRefreshLimiter.check(`${user.id}:${dash.id}`);
+    if (!refreshLimit.ok) {
+      c.header("retry-after", String(Math.ceil(refreshLimit.retryAfterMs / 1000)));
+      return c.json({ error: "Muitas atualizações desta dashboard. Aguarde um instante." }, 429);
+    }
     try {
       const snap = await refreshDashboard(dash.id, user.id, body.params, body.save, body.label);
       return c.json(
@@ -2412,6 +2429,7 @@ api.openapi(
           },
         },
       },
+      429: { description: "Muitas atualizações.", content: { "application/json": { schema: ErrorSchema } } },
       ...forbidden, ...paramsError,
     },
   }),
@@ -2422,6 +2440,11 @@ api.openapi(
     if (!dash) return c.json({ error: "Não encontrado." }, 404);
     const body = c.req.valid("json");
     if (dash.access === "view") return c.json({ error: "Você tem apenas acesso de leitura a esta dashboard." }, 403);
+    const refreshLimit = dashboardRefreshLimiter.check(`${user.id}:${dash.id}`);
+    if (!refreshLimit.ok) {
+      c.header("retry-after", String(Math.ceil(refreshLimit.retryAfterMs / 1000)));
+      return c.json({ error: "Muitas atualizações desta dashboard. Aguarde um instante." }, 429);
+    }
     try {
       const snap = await freezeDashboard(dash.id, user.id, body.params, body.label);
       return c.json(

@@ -25,5 +25,13 @@ describe("token de configuração", () => {
       setupToken: "setup-secret",
     });
     expect(user.role).toBe("admin");
+    await expect(
+      registerFirstUser({
+        name: "Outro",
+        email: "outro@example.com",
+        password: "senha-teste",
+        setupToken: "setup-secret",
+      }),
+    ).rejects.toThrow("Já existe uma conta");
   });
 });

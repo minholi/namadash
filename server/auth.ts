@@ -78,6 +78,8 @@ export async function registerFirstUser(input: { name: string; email: string; pa
   if (expectedSetupToken && !setupTokenMatches(input.setupToken, expectedSetupToken)) {
     throw new Error("Token de configuração inválido.");
   }
+  const [existingUser] = await db.select({ id: users.id }).from(users).limit(1);
+  if (existingUser) throw new Error("Já existe uma conta. Faça login.");
   const email = normalizeEmail(input.email);
   const passwordHash = await hashPassword(input.password);
   return db.transaction(async (tx) => {

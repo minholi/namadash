@@ -34,6 +34,17 @@ describe("limites de dashboards e versões", () => {
     expect(extra.ok).toBe(false);
   });
 
+  it("limita atualizações pelo endpoint de refresh", async () => {
+    const conv = await newConversation();
+    const published = await publishDashboard(conv, null, USER, SAMPLE, simulated);
+    if (!published.ok) throw new Error(published.errors.join("; "));
+    let last;
+    for (let i = 0; i < 31; i++) {
+      last = await call("POST", `/api/dashboards/${published.dashboardId}/refresh`, { save: false, params: {} });
+    }
+    expect(last?.status).toBe(429);
+  });
+
   it("invalida o cache público ao apagar a dashboard", async () => {
     const conv = await newConversation();
     const published = await publishDashboard(conv, null, USER, { ...SAMPLE, refreshMinutes: 5 }, simulated);

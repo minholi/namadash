@@ -185,6 +185,14 @@ export async function publishDashboard(
   if (!check.ok) errors.push(...check.errors);
   if (errors.length) return { ok: false, errors };
 
+  const [{ n: dashboardCount }] = await db
+    .select({ n: count() })
+    .from(dashboards)
+    .where(eq(dashboards.conversationId, conversationId));
+  if (Number(dashboardCount) >= MAX_DASHBOARDS_PER_CONVERSATION) {
+    return { ok: false, errors: [`Esta conversa já tem ${MAX_DASHBOARDS_PER_CONVERSATION} dashboards. Apague uma antes de publicar outra.`] };
+  }
+
   let values: Record<string, unknown>;
   try {
     values = resolveParams(params);
@@ -210,14 +218,6 @@ export async function publishDashboard(
       .orderBy(desc(dashboards.createdAt))
       .limit(1);
     interval = previous?.refreshMinutes ?? null;
-  }
-
-  const [{ n: dashboardCount }] = await db
-    .select({ n: count() })
-    .from(dashboards)
-    .where(eq(dashboards.conversationId, conversationId));
-  if (Number(dashboardCount) >= MAX_DASHBOARDS_PER_CONVERSATION) {
-    return { ok: false, errors: [`Esta conversa já tem ${MAX_DASHBOARDS_PER_CONVERSATION} dashboards. Apague uma antes de publicar outra.`] };
   }
 
   const [dash] = await db
