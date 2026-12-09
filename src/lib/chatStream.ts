@@ -14,6 +14,7 @@ export async function streamChat(conversationId: string, text: string, onEvent: 
     signal,
   });
   if (!res.ok || !res.body) {
+    if (res.status === 401) window.dispatchEvent(new Event("namadash:unauthorized"));
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error ?? `Erro ${res.status}`);
   }
