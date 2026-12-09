@@ -15,6 +15,7 @@ import { InvitePage } from "./components/InvitePage";
 import { PublicDashboardPage } from "./components/PublicDashboardPage";
 import { SharedDashboardPage } from "./components/SharedDashboardPage";
 import { SharedWithMePage } from "./components/SharedWithMePage";
+import { clearAccountCache } from "./lib/queryCache";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -22,7 +23,13 @@ const queryClient = new QueryClient({
 });
 
 // Um 401 encerra a identidade: nada do usuário anterior pode sobreviver no cache.
-window.addEventListener("namadash:unauthorized", () => queryClient.clear());
+window.addEventListener("namadash:unauthorized", () => {
+  clearAccountCache(queryClient);
+  queryClient.setQueryData(["auth"], (old: { hasUsers?: boolean } | undefined) => ({
+    user: null,
+    hasUsers: old?.hasUsers ?? true,
+  }));
+});
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

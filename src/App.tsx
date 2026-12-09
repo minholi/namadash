@@ -13,6 +13,7 @@ import { ShareDialog } from "@/components/ShareDialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { streamChat } from "@/lib/chatStream";
+import { reconcileAuthIdentity } from "@/lib/queryCache";
 import { cycleTheme, useTheme, useThemePreference } from "@/lib/theme";
 import type { SourceSummary } from "@/lib/source";
 import type { AppConfig, AuthState, ChatMessage, Conversation, ConversationSummary } from "@/lib/types";
@@ -21,13 +22,24 @@ import { cn } from "@/lib/utils";
 // A dashboard (A2UI + Recharts) é o maior pedaço do bundle: só chega quando há uma para mostrar.
 const DashboardPanel = lazy(() => import("@/components/DashboardPanel").then((module) => ({ default: module.DashboardPanel })));
 
+
 export default function App() {
   const { id: routeId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const activeId = routeId ?? null;
 
-  const authQuery = useQuery({ queryKey: ["auth"], queryFn: () => api<AuthState>("/api/auth/me"), retry: false });
+  const authQuery = useQuery({
+    queryKey: ["auth"],
+    // /api/auth/me responde 200 com user null quando a sessão acabou: a troca de identidade
+    // também precisa limpar o cache, não só o 401 do wrapper api().
+    queryFn: async () => {
+      const state = await api<AuthState>("/api/auth/me");
+      reconcileAuthIdentity(queryClient, state.user?.id ?? null);
+      return state;
+    },
+    retry: false,
+  });
   const configQuery = useQuery({ queryKey: ["config"], queryFn: () => api<AppConfig>("/api/config"), retry: false });
   const user = authQuery.data?.user ?? null;
   const listQuery = useQuery({ queryKey: ["conversations"], queryFn: () => api<ConversationSummary[]>("/api/conversations"), enabled: Boolean(user) });

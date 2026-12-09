@@ -47,8 +47,8 @@ export async function reserveAiBudget(): Promise<AiAdmission> {
   const task = admissionQueue.then(async (): Promise<AiAdmission> => {
     const budget = await aiBudget();
     if (!budget.limit) return { ok: true, reservation: null };
-    const tokens = Math.min(turnReservationTokens(), Math.max(0, budget.limit - budget.used));
-    if (tokens <= 0) return { ok: false, budget };
+    const tokens = turnReservationTokens();
+    if (budget.limit - budget.used < tokens) return { ok: false, budget };
     const reservation = { id: randomUUID(), tokens };
     reservations.set(reservation.id, reservation);
     return { ok: true, reservation };

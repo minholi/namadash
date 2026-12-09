@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "../../server/db";
 import { conversations, dataSources, SIMULATED_SOURCE_ID } from "../../server/schema";
+import { createSession } from "../../server/auth";
 import { call, newConversation, setupDb, USER } from "./fixtures";
 
 // Cadastro de fontes, isolamento por fonte e vínculo das conversas.
@@ -66,6 +67,25 @@ describe("fontes de dados", () => {
     expect(opened.body.source).toMatchObject({ id: source.id, name: "Fonte da conversa", kind: "mcp" });
     const list = (await call("GET", "/api/conversations")).body as { id: string; sourceName: string }[];
     expect(list.find((c) => c.id === created.body.id)?.sourceName).toBe("Fonte da conversa");
+  });
+
+  it("esconde o caminho e o fragmento da URL para membros", async () => {
+    const source = await createSource({
+      name: "Segredo no caminho",
+      url: "https://metabase.example.com/segredo-no-caminho/api/metabase-mcp#token",
+      auth: "none",
+    });
+    const member = await call("POST", "/api/users", {
+      name: "Membro",
+      email: "membro-fonte@example.com",
+      password: "senha-teste",
+      role: "member",
+    });
+    expect(member.status).toBe(200);
+    const session = await createSession(member.body.id);
+    const list = await call("GET", "/api/sources", undefined, { cookie: `namadash_session=${session.token}` });
+    const item = (list.body as { id: string; url: string | null }[]).find((entry) => entry.id === source.id);
+    expect(item?.url).toBe("https://metabase.example.com/");
   });
 
   it("não exclui fonte em uso, mas desativa", async () => {

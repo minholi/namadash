@@ -41,19 +41,32 @@ async function load(sourceUrl: string): Promise<Saved> {
   }
 }
 
+// Serializa o ciclo ler-alterar-gravar por fonte: dois callbacks do provedor não podem
+// sobrescrever um ao outro com a mesma geração lida.
+const saveQueues = new Map<string, Promise<void>>();
+
 async function save(sourceUrl: string, change: Partial<Saved>) {
-  const current = await load(sourceUrl);
-  const generation = current.generation ?? 0;
-  const { generation: _generation, ...rest } = current;
-  const data = encrypt(JSON.stringify({ ...rest, ...change }));
-  await db
-    .insert(mcpConnections)
-    .values({ sourceUrl, data, generation })
-    .onConflictDoUpdate({
-      target: mcpConnections.sourceUrl,
-      set: { data, updatedAt: new Date() },
-      setWhere: eq(mcpConnections.generation, generation),
-    });
+  const previous = saveQueues.get(sourceUrl) ?? Promise.resolve();
+  const task = previous.catch(() => {}).then(async () => {
+    const current = await load(sourceUrl);
+    const generation = current.generation ?? 0;
+    const { generation: _generation, ...rest } = current;
+    const data = encrypt(JSON.stringify({ ...rest, ...change }));
+    await db
+      .insert(mcpConnections)
+      .values({ sourceUrl, data, generation })
+      .onConflictDoUpdate({
+        target: mcpConnections.sourceUrl,
+        set: { data, updatedAt: new Date(), generation: sql`${mcpConnections.generation} + 1` },
+        setWhere: eq(mcpConnections.generation, generation),
+      });
+  });
+  saveQueues.set(sourceUrl, task);
+  try {
+    await task;
+  } finally {
+    if (saveQueues.get(sourceUrl) === task) saveQueues.delete(sourceUrl);
+  }
 }
 
 /** Inicia um novo consentimento: limpa o tombstone e incrementa a geração. */

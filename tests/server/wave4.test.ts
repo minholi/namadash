@@ -13,5 +13,8 @@ describe("fonte simulada com role somente leitura", () => {
     await expect(
       simulated.callTool("run_query", { sql: "select query_to_xml('select 1', true, false, '')" }),
     ).rejects.toThrow(/query_to_xml/);
+    await expect(
+      simulated.callTool("run_query", { sql: "select set_config('statement_timeout', '0', false)" }),
+    ).rejects.toThrow(/set_config/);
   });
 });

@@ -36,6 +36,9 @@ describe("assertReadOnly", () => {
     expect(() => assertReadOnly("select pg_read_binary_file('/etc/passwd')")).toThrow(/pg_read_binary_file/);
     expect(() => assertReadOnly("select pg_stat_file('/etc/passwd')")).toThrow(/pg_stat_file/);
     expect(() => assertReadOnly("select 1 into nova_tabela")).toThrow(/into/);
+    expect(() => assertReadOnly("select set_config('statement_timeout', '0', false)")).toThrow(/set_config/);
+    expect(() => assertReadOnly("select pg_terminate_backend(123)")).toThrow(/pg_terminate_backend/);
+    expect(() => assertReadOnly("select pg_advisory_lock_shared(1)")).toThrow(/pg_advisory_lock_shared/);
   });
 
   it("não se confunde com palavras proibidas dentro de textos entre aspas", () => {

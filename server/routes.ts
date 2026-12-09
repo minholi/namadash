@@ -583,6 +583,8 @@ function redactSourceUrl(value: string | null) {
     url.username = "";
     url.password = "";
     url.search = "";
+    url.pathname = "/";
+    url.hash = "";
     return url.toString();
   } catch {
     return value;
@@ -786,7 +788,6 @@ api.openapi(
       const authenticated = await authenticate(body.email, body.password);
       const { credentialVersion, ...user } = authenticated;
       loginAttempts.delete(key);
-      loginIpAttempts.delete(ip);
       const session = await createSession(user.id, credentialVersion);
       setSessionCookie(c, session.token, session.expiresAt);
       await logAudit({ actorId: user.id, actorEmail: user.email, action: "auth.login", method: "POST", path: "/api/auth/login", status: 200, ip });

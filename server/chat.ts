@@ -552,8 +552,8 @@ export async function chatTurn(
             model: MODEL,
             promptTokens: promptTokens || null,
             completionTokens: completionTokens || null,
-            // Turno abortado/desconhecido consome a reserva pessimista, para não burlar o teto.
-            totalTokens: totalTokens || reservation?.tokens || null,
+            // Turno abortado/desconhecido consome a reserva pessimista além dos passos concluídos.
+            totalTokens: (runError !== null || signal.aborted ? totalTokens + (reservation?.tokens ?? 0) : totalTokens || reservation?.tokens || null),
             latencyMs: Date.now() - turn.startedAt,
             toolCalls,
             error: runError ? runError.slice(0, 500) : null,

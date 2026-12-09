@@ -7,3 +7,11 @@ import type { paths } from "./api-schema";
  * respostas verificados pelo TypeScript.
  */
 export const apiClient = createClient<paths>();
+
+// O cliente tipado também encerra a identidade no 401, como o wrapper api().
+apiClient.use({
+  onResponse({ response }) {
+    if (response.status === 401) window.dispatchEvent(new Event("namadash:unauthorized"));
+    return response;
+  },
+});
