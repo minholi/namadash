@@ -58,6 +58,8 @@ describe("assertReadOnly", () => {
     expect(() => assertReadOnly("select 'a\\', lo_from_bytea(0, 'x'::bytea)")).toThrow(/lo_from_bytea/);
     expect(() => assertReadOnly("select 1 /* /* */ ' */ , lo_from_bytea(0, 'x'::bytea)")).toThrow(/lo_from_bytea/);
     expect(() => assertReadOnly("select 1 -- x\r, set_config('statement_timeout','0',false)")).toThrow(/set_config/);
+    expect(() => assertReadOnly("select pg_notify('canal', 'x')")).toThrow(/pg_notify/);
+    expect(() => assertReadOnly("select pg_logical_emit_message(true, 'p', 'x')")).toThrow(/pg_logical_emit_message/);
   });
 
   it("recusa consulta vazia", () => {
