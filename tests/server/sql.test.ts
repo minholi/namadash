@@ -60,6 +60,7 @@ describe("assertReadOnly", () => {
     expect(() => assertReadOnly("select 1 -- x\r, set_config('statement_timeout','0',false)")).toThrow(/set_config/);
     expect(() => assertReadOnly("select pg_notify('canal', 'x')")).toThrow(/pg_notify/);
     expect(() => assertReadOnly("select pg_logical_emit_message(true, 'p', 'x')")).toThrow(/pg_logical_emit_message/);
+    expect(() => assertReadOnly("select query_to_xml_and_xmlschema('select 1', true, false, '')")).toThrow(/query_to_xml/);
   });
 
   it("recusa consulta vazia", () => {

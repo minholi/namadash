@@ -75,7 +75,7 @@ export class NotConnectedError extends Error {
 }
 
 const FORBIDDEN =
-  /\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|execute|vacuum|analyze|set|reset|listen|notify|lock|comment|merge|refresh|reindex|cluster|into|set_config|pg_notify|pg_logical_emit_message|pg_terminate_backend|pg_cancel_backend|pg_sleep|pg_sleep_for|pg_sleep_until|pg_advisory_lock|pg_advisory_lock_shared|pg_advisory_xact_lock|pg_advisory_xact_lock_shared|pg_advisory_unlock|pg_advisory_unlock_shared|pg_try_advisory_lock|pg_try_advisory_lock_shared|query_to_xml|query_to_xmlschema|pg_read_file|pg_read_binary_file|pg_stat_file|pg_ls_dir|lo_import|lo_export|lo_[a-z0-9_]+|lowrite|loread|dblink)\b/i;
+  /\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|execute|vacuum|analyze|set|reset|listen|notify|lock|comment|merge|refresh|reindex|cluster|into|set_config|pg_notify|pg_logical_emit_message|pg_terminate_backend|pg_cancel_backend|pg_sleep[a-z_]*|pg_advisory_[a-z_]+|pg_try_advisory_[a-z_]+|query_to_xml[a-z_]*|pg_read_[a-z_]+|pg_stat_[a-z_]+|pg_ls_[a-z_]+|lo_import|lo_export|lo_[a-z0-9_]+|lowrite|loread|dblink)\b/i;
 
 /** Troca `{{nome}}` por $1, $2... e devolve os valores na ordem. */
 export function bindParams(sql: string, params: Record<string, unknown>): { text: string; values: unknown[] } {
