@@ -61,6 +61,8 @@ describe("assertReadOnly", () => {
     expect(() => assertReadOnly("select pg_notify('canal', 'x')")).toThrow(/pg_notify/);
     expect(() => assertReadOnly("select pg_logical_emit_message(true, 'p', 'x')")).toThrow(/pg_logical_emit_message/);
     expect(() => assertReadOnly("select query_to_xml_and_xmlschema('select 1', true, false, '')")).toThrow(/query_to_xml/);
+    expect(() => assertReadOnly("select ts_stat('select to_tsvector(x)')")).toThrow(/ts_stat/);
+    expect(() => assertReadOnly("select ts_rewrite(to_tsquery('a'), 'select 1')")).toThrow(/ts_rewrite/);
   });
 
   it("recusa consulta vazia", () => {

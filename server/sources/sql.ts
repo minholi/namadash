@@ -75,7 +75,7 @@ export class NotConnectedError extends Error {
 }
 
 const FORBIDDEN =
-  /\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|execute|vacuum|analyze|set|reset|listen|notify|lock|comment|merge|refresh|reindex|cluster|into|set_config|pg_notify|pg_logical_emit_message|pg_terminate_backend|pg_cancel_backend|pg_sleep[a-z_]*|pg_advisory_[a-z_]+|pg_try_advisory_[a-z_]+|query_to_xml[a-z_]*|pg_read_[a-z_]+|pg_stat_[a-z_]+|pg_ls_[a-z_]+|lo_import|lo_export|lo_[a-z0-9_]+|lowrite|loread|dblink)\b/i;
+  /\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|execute|vacuum|analyze|set|reset|listen|notify|lock|comment|merge|refresh|reindex|cluster|into|set_config|pg_notify|pg_logical_emit_message|ts_stat|ts_rewrite|pg_terminate_backend|pg_cancel_backend|pg_sleep[a-z_]*|pg_advisory_[a-z_]+|pg_try_advisory_[a-z_]+|query_to_xml[a-z_]*|pg_read_[a-z_]+|pg_stat_[a-z_]+|pg_ls_[a-z_]+|lo_import|lo_export|lo_[a-z0-9_]+|lowrite|loread|dblink[a-z_]*)\b/i;
 
 /** Troca `{{nome}}` por $1, $2... e devolve os valores na ordem. */
 export function bindParams(sql: string, params: Record<string, unknown>): { text: string; values: unknown[] } {
